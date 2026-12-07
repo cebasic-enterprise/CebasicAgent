@@ -120,9 +120,14 @@ endpoints:
       models:
         # Modelos que ven los usuarios. claude-haiku sigue en LiteLLM solo para los títulos.
         default:
-          - "claude-sonnet"
           - "gpt-luna"
+          - "claude-sonnet"
           - "gemini-flash"
+          - "deepseek-flash"
+          - "deepseek-pro"
+          - "qwen-flash"
+          - "glm"
+          - "minimax"
         fetch: false
       titleConvo: true
       titleModel: "claude-haiku"

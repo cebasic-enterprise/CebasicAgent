@@ -35,13 +35,43 @@ model_list:
       api_key: os.environ/OPENROUTER_API_KEY
     model_info:
       display_name: "Google - Gemini"
+  - model_name: deepseek-flash
+    litellm_params:
+      model: openrouter/deepseek/deepseek-v4.1-flash
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      display_name: "DeepSeek - DeepSeek"
+  - model_name: deepseek-pro
+    litellm_params:
+      model: openrouter/deepseek/deepseek-v4-pro
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      display_name: "DeepSeek - DeepSeek Pro"
+  - model_name: qwen-flash
+    litellm_params:
+      model: openrouter/qwen/qwen3.8-flash
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      display_name: "Qwen - Qwen"
+  - model_name: glm
+    litellm_params:
+      model: openrouter/z-ai/glm-5.3
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      display_name: "Z.ai - GLM"
+  - model_name: minimax
+    litellm_params:
+      model: openrouter/minimax/minimax-m3
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      display_name: "MiniMax - MiniMax"
 
 litellm_settings:
   drop_params: true
   # Modelos por defecto de cada llave nueva (si se crea sin `models`).
   # Para dar más modelos a alguien, se indican al crear o editar su llave.
   default_key_generate_params:
-    models: ["claude-sonnet", "gpt-luna", "gemini-flash"]
+    models: ["gpt-luna", "claude-sonnet", "gemini-flash", "deepseek-flash", "deepseek-pro", "qwen-flash", "glm", "minimax"]
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
