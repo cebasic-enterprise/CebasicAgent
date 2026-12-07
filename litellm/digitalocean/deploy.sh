@@ -36,7 +36,7 @@ git -C "$OIDC_REPO" rev-parse --short "$OIDC_REF" > "$STAGE/oidc/REVISION"
 
 echo "→ Copiando a $DROPLET:/opt/litellm"
 rsync -az --delete-after \
-  --exclude '.env' --exclude '.env.*' --exclude 'backups/' \
+  --exclude '.env' --exclude '.env.*' --exclude 'backups/' --exclude 'updates/' \
   "$STAGE/" "$DROPLET:/opt/litellm/"
 
 echo "→ Levantando"

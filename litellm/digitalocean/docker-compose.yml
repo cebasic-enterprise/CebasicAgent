@@ -15,6 +15,7 @@ services:
       LOGIN_DOMAIN: ${LOGIN_DOMAIN}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./updates:/srv/desktop/updates:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:

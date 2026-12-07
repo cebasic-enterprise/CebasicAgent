@@ -19,6 +19,12 @@
 	handle /oidc* {
 		reverse_proxy oidc:3000
 	}
+	# Actualizaciones de la app de escritorio (archivos estáticos, los sube cebasic/release-mac.sh).
+	handle /desktop/updates/* {
+		root * /srv
+		header /desktop/updates/*.json Cache-Control "no-cache"
+		file_server
+	}
 	# Login de la app de escritorio (emite llaves de LiteLLM).
 	handle /desktop* {
 		reverse_proxy desktop-auth:3100
