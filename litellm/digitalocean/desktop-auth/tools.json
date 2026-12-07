@@ -1,0 +1,283 @@
+[
+  {
+    "name": "resolve_user_context",
+    "description": "Obtiene rol (admin/vendedor), almacén y sucursal derivados de getVendedorPos (última venta), y fecha máxima de ventas en la DB.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "search_inventory",
+    "description": "Existencias en UNA consulta. q o brand=Samsung/iPhone. phonesOnly=true para celulares. Admin: global=true suma stock de todas las sucursales (no llames query_table por cada producto). byWarehouse=true solo si piden desglose por tienda. VENDEDOR: global=true SÍ está permitido para BUSCAR UN MODELO CONCRETO en todas las sucursales (caso traspaso: \"¿hay Note 20 en otra tienda?\"). Requisito: q con un modelo específico o IMEI (ej. \"note 20\", \"iphone 15 128\", \"a15\", IMEI completo). Se RECHAZA (403) si q va vacío, con comodines, de menos de 3 caracteres, genérico (\"celulares\", \"todo el inventario\", \"accesorios\") o solo marca/familia (\"samsung\", \"iphone\"): en ese caso pide al vendedor el modelo exacto. Devuelve máx. 50 filas agregadas por sucursal+almacén+modelo, con sucursal, almacén, modelo y cantidad; sin costo ni precios. No admite fullDataset ni sirve para listar el inventario de otra tienda.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "type": "string",
+          "description": "Texto de búsqueda"
+        },
+        "brand": {
+          "type": "string",
+          "description": "Marca: Samsung, Apple, etc."
+        },
+        "phonesOnly": {
+          "type": "boolean"
+        },
+        "global": {
+          "type": "boolean",
+          "description": "Todas las sucursales. Admin: libre, agregado por modelo. Vendedor: permitido SOLO con q = modelo concreto o IMEI (búsqueda puntual para traspaso); devuelve sucursal, almacén, modelo y cantidad, máx. 50 filas."
+        },
+        "byWarehouse": {
+          "type": "boolean",
+          "description": "Desglose por almacén (sigue siendo una sola consulta)"
+        },
+        "fullDataset": {
+          "type": "boolean",
+          "description": "true SOLO si el usuario pidió un archivo (PDF/CSV/Excel): trae el dataset completo (hasta 5000 filas) y devuelve datasetId para pasarlo a publish_report/export_report."
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "lineId": {
+          "type": "integer"
+        },
+        "familyId": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "get_prices",
+    "description": "Lista precios de la sucursal efectiva (listas Efectivo/Otra Forma Pago para vendedor; admin ve más listas).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "type": "string"
+        },
+        "productId": {
+          "type": "integer"
+        },
+        "listId": {
+          "type": "integer"
+        },
+        "fullDataset": {
+          "type": "boolean",
+          "description": "true SOLO si el usuario pidió un archivo (PDF/CSV/Excel): trae el dataset completo (hasta 5000 filas) y devuelve datasetId para pasarlo a publish_report/export_report."
+        },
+        "limit": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "sales_summary",
+    "description": "Resume ventas agregadas (NO uses query_table para tops ni para un año). period=previous_month o from/to (YYYY-MM-DD, fin exclusivo). groupBy: total|product|brand|line|family|client|payment (branch|seller solo admin). payment = efectivo/tarjeta/apartado/vales/ecommerce/PayJoy desde vw_VentasFormasPago. phonesOnly para equipos. Top clientes: groupBy=client. Forma de pago: groupBy=payment.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "period": {
+          "type": "string",
+          "description": "previous_month | mes_pasado"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "groupBy": {
+          "type": "string",
+          "description": "total|product|brand|line|family|client|payment. payment=formas de pago. branch|seller solo admin."
+        },
+        "brand": {
+          "type": "string"
+        },
+        "q": {
+          "type": "string"
+        },
+        "phonesOnly": {
+          "type": "boolean"
+        },
+        "global": {
+          "type": "boolean",
+          "description": "Solo admin: todas las sucursales"
+        },
+        "branchId": {
+          "type": "integer",
+          "description": "Solo admin"
+        },
+        "fullDataset": {
+          "type": "boolean",
+          "description": "true SOLO si el usuario pidió un archivo (PDF/CSV/Excel): trae el dataset completo (hasta 5000 filas) y devuelve datasetId para pasarlo a publish_report/export_report."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "top_selling_products",
+    "description": "Top productos vendidos en el periodo (por defecto celulares). Usa period=previous_month para mes pasado.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "period": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "brand": {
+          "type": "string"
+        },
+        "phonesOnly": {
+          "type": "boolean"
+        },
+        "fullDataset": {
+          "type": "boolean",
+          "description": "true SOLO si el usuario pidió un archivo (PDF/CSV/Excel): trae el dataset completo (hasta 5000 filas) y devuelve datasetId para pasarlo a publish_report/export_report."
+        },
+        "limit": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "sales_timeseries",
+    "description": "Serie temporal de ventas (day|week|month) para gráficas.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "period": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "grain": {
+          "type": "string"
+        },
+        "phonesOnly": {
+          "type": "boolean"
+        },
+        "branchId": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "own_sales_commissions",
+    "description": "Ventas y comisiones del usuario autenticado en el periodo.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "period": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "fullDataset": {
+          "type": "boolean",
+          "description": "true SOLO si el usuario pidió un archivo (PDF/CSV/Excel): trae el dataset completo (hasta 5000 filas) y devuelve datasetId para pasarlo a publish_report/export_report."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "query_table",
+    "description": "Consulta tipada (SIN SQL). Sin table: catálogo. Tablas: articulos, clientes, ventas, usuarios, formas_pago, sucursales, almacenes, lineas, existencias, listas_precio, precios, empleados (solo admin), folios, folio_detalle, series, folio_series. Folios/detalle/series: cualquier vendedor puede buscar un folio o IMEI de cualquier sucursal. Para el vendedor, existencias y almacenes SIEMPRE se filtran a su propio almacén: query_table nunca devuelve inventario de otra sucursal; para eso usa search_inventory con global:true y q=<modelo concreto>. Ventas agregadas siguen acotadas. NO sirve para tops ni gráficas de un periodo: máx 100 filas. Forma de pago anual: sales_summary groupBy=payment. Costo/utilidad/RFC/proveedor solo admin.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "type": "string",
+          "description": "Alias: articulos|clientes|ventas|usuarios|formas_pago|sucursales|almacenes|lineas|existencias|listas_precio|precios|empleados|folios|folio_detalle|series|folio_series. Vacío = catálogo."
+        },
+        "q": {
+          "type": "string",
+          "description": "Búsqueda de texto en columnas clave"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Columnas a devolver (alias, no SQL)"
+        },
+        "filters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "column": {
+                "type": "string"
+              },
+              "op": {
+                "type": "string",
+                "description": "eq|ne|like|gt|gte|lt|lte"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "fullDataset": {
+          "type": "boolean",
+          "description": "true SOLO si el usuario pidió un archivo (PDF/CSV/Excel): trae el dataset completo (hasta 5000 filas) y devuelve datasetId para pasarlo a publish_report/export_report."
+        },
+        "limit": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "query_sql",
+    "description": "SOLO ADMIN. SELECT/WITH con JOINs para consultas complejas que no cubra sales_summary. Incluye TOP 200 (o hasta TOP 5000 con fullDataset:true si el usuario pidió un archivo). Prohibido INSERT/UPDATE/DELETE/CREATE/DROP/EXEC/INTO. No lo uses si basta sales_summary o query_table.\n\nESQUEMA FÍSICO (usa EXACTAMENTE estos nombres de tabla/vista y columna).\nAVISO: los alias lógicos de query_table NO son identificadores SQL válidos. Ni los nombres de tabla (articulos, clientes, ventas, usuarios, formas_pago, sucursales, almacenes, lineas, listas_precio, precios, empleados, folios, folio_detalle, series, folio_series, existencias) ni los de columna (folio, branchId, saleDate, registeredAt, clientId, productId, qty, amount, sellerEmployeeId, commission, utility, description, brand, model, lineId, familyId, family, price, cost) existen en la base: son sólo etiquetas de query_table. En query_sql escribe el identificador físico que está a la derecha de \"->\" (p.ej. productId es v.idArticulo, qty es v.nCantidad, amount es v.nImporte, utility es v.Utilidad, family es a.cFamiliaDescripcion).\n\n[articulos] Artículos (catálogo)\n  FROM vw_Ctl_Articulos a WITH (NOLOCK)\n  productId->a.IdArticulo, description->a.cDescripcion, brand->a.cMarcaDescripcion, model->a.cModeloDescripcion, lineId->a.nClave_Linea, familyId->a.nClave_Familia, family->a.cFamiliaDescripcion, price->a.PrecioConImpuesto, cost->a.nCosto\n  ojo: Filtra familia por a.nClave_Familia (int), no por texto libre; a.cFamiliaDescripcion es char y necesita RTRIM.\n[clientes] Clientes\n  FROM Ctl_Clientes c WITH (NOLOCK)\n  clientId->c.nClave, name->c.cNombreCompleto, status->c.cEstatus, rfc->c.cRFC\n  filtro habitual: c.cEstatus = 'A'\n[ventas] Ventas (vw_DatosReporteador)\n  FROM vw_DatosReporteador v WITH (NOLOCK)\n  folio->v.nFolio, branchId->v.nClave_Sucursal, saleDate->v.dFecha, registeredAt->v.dFecha_Reg, clientId->v.nClave_Cliente, productId->v.idArticulo, qty->v.nCantidad, amount->v.nImporte, sellerEmployeeId->v.cUser_Reg, commission->v.nImporteComision, utility->v.Utilidad\n  ojo: vw_DatosReporteador NO tiene familia/linea/marca/almacen. Para filtrar por familia: JOIN vw_Ctl_Articulos a WITH (NOLOCK) ON a.IdArticulo = v.idArticulo. Vendedor: JOIN Ctl_Usuarios u WITH (NOLOCK) ON u.nClave_Empleado = v.cUser_Reg. Sucursal: JOIN CTL_SUCURSALES s WITH (NOLOCK) ON s.nClave = v.nClave_Sucursal. Utilidad %: v.Utilidad / NULLIF(v.nImporte, 0).\n[usuarios] Usuarios\n  FROM Ctl_Usuarios u WITH (NOLOCK)\n  usuario->u.cCve_Usuario, employeeId->u.nClave_Empleado, firstName->u.cNombres, lastName->u.cApellido_Paterno, isAdmin->u.bAdministrador, active->u.bEstatus\n[formas_pago] Formas de pago por venta\n  FROM vw_VentasFormasPago fp WITH (NOLOCK)\n  folio->fp.nFolio, branchId->fp.nClave_Sucursal, branchName->fp.cDescripcion, saleDate->fp.dFecha, amount->fp.nImporte, cash->fp.nEfectivo, card->fp.nTarjeta, installment->fp.nApartado, vouchers->fp.nVales, ecommerce->fp.nEcommer, payjoy->fp.nPayJoy, change->fp.nCambio\n[sucursales] Sucursales\n  FROM CTL_SUCURSALES s WITH (NOLOCK)\n  branchId->s.nClave, name->s.cDescripcion\n[almacenes] Almacenes\n  FROM CTL_ALMACENES a WITH (NOLOCK)\n  warehouseId->a.nClave, name->a.cDescripcion, branchId->a.nClave_Sucursal\n  filtro habitual: a.cEstatus = 'A' AND a.nClave NOT IN (14,15)\n[lineas] Líneas de producto\n  FROM CTL_LINEAS l WITH (NOLOCK)\n  lineId->l.nClave, name->l.cDescripcion\n[listas_precio] Listas de precio\n  FROM Ctl_ListasDePrecio lp WITH (NOLOCK)\n  listId->lp.nClave, name->lp.cDescripcion\n[precios] Precios por lista\n  FROM Ctl_Articulos_Precio p WITH (NOLOCK) JOIN Ctl_Articulos a WITH (NOLOCK) ON a.IdArticulo = p.IdArticulo JOIN Ctl_ListasDePrecio lp WITH (NOLOCK) ON lp.nClave = p.nClave_ListaDePrecio\n  productId->p.IdArticulo, description->a.cDescripcion, listId->p.nClave_ListaDePrecio, listName->lp.cDescripcion, price->p.nPrecio\n[empleados] Empleados\n  FROM Ctl_Empleados e WITH (NOLOCK)\n  employeeId->e.nClave, name->e.cNombreCompleto, firstName->e.cNombres, lastName->e.cApellido_Paterno, jobId->e.nClave_Puesto, hiredAt->e.dFecha_Ingreso\n[folios] Folios de nota (encabezado)\n  FROM Reg_NotasDeVenta_Enc e WITH (NOLOCK)\n  folio->e.nFolio, branchId->e.nClave_Sucursal, warehouseId->e.nClave_Almacen, clientId->e.nClave_Cliente, saleDate->e.dFecha, registeredAt->e.dFecha_Reg, amount->e.nImporte, tax->e.nImpuesto, discount->e.nDescuento, status->e.cEstatus, sellerEmployeeId->e.cUser_Reg\n  filtro habitual: e.cEstatus = 'A'\n[folio_detalle] Detalle de notas de venta\n  FROM vw_NotasDeVenta_Det d WITH (NOLOCK)\n  folio->d.nFolio, branchId->d.nClave_Sucursal, line->d.nRenglon, productId->d.idArticulo, description->d.ArticuloDesc, qty->d.nCantidad, price->d.nPrecio, amount->d.nImporte, tax->d.nImpuesto, discount->d.nDescuento, cost->d.nCosto\n  ojo: Se une al encabezado por nFolio + nClave_Sucursal (las dos).\n[series] Inventario de series / IMEI\n  FROM Ctl_Articulos_Subcodigos s WITH (NOLOCK) JOIN Ctl_Articulos a WITH (NOLOCK) ON a.IdArticulo = s.IdArticulo\n  productId->s.IdArticulo, description->a.cDescripcion, imei->s.cSubCodigo, status->s.cEstatus, sold->s.cVendido, activated->s.cActivado, supplierId->s.nClave_Proveedor\n[folio_series] Series / IMEI vendidos por folio\n  FROM vw_NotasDeVenta_Det_Subcodigos vs WITH (NOLOCK)\n  folio->vs.nFolio, branchId->vs.nClave_Sucursal, productId->vs.idArticulo, description->vs.ArticuloDescripcion, imei->vs.cSubCodigo\n[existencias] Existencias por almacén\n  FROM vw_ExistenciasPorAlmacen e WITH (NOLOCK) JOIN vw_Ctl_Articulos a WITH (NOLOCK) ON a.IdArticulo = e.IdArticulo\n  productId->e.IdArticulo, description->a.cDescripcion, brand->a.cMarcaDescripcion, warehouseId->e.nClave_Almacen, qty->e.nExistencia, price->a.PrecioConImpuesto\n  filtro habitual: e.nExistencia > 0\n\nFAMILIAS reales (a.nClave_Familia): SIN FAMILIA(0), CELULARES(1), ACCESORIOS(2), REFACCIONES(3), SERVICIOS(4), FICHAS(5), EQUIPO DE COMPUTO(6), RECARGA RAM(8), TARJETAS IOS/ANDROID(9), CONSOLAS(11), TABLETS(12), TARJETAS SIM(13), EQUIPO DE TRANSPORTE(14). NO existe familia \"TELEFONIA\"; si el usuario dice \"telefonía\" son CELULARES(1) (y si acaso las líneas de teléfono a.nClave_Linea IN (1,17,38)). Aclárale cuál usaste.\nFechas de venta: v.dFecha_Reg (datetime). Rango cerrado-abierto: >= inicio AND < inicio del mes siguiente.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sql": {
+          "type": "string",
+          "description": "Una sola sentencia SELECT o WITH … SELECT. Con TOP 200."
+        },
+        "fullDataset": {
+          "type": "boolean",
+          "description": "true SOLO si el usuario pidió un archivo (PDF/CSV/Excel): trae el dataset completo (hasta 5000 filas) y devuelve datasetId para pasarlo a publish_report/export_report."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Tope de filas: máx 200, o 5000 con fullDataset:true"
+        }
+      },
+      "required": [
+        "sql"
+      ],
+      "additionalProperties": false
+    }
+  }
+]

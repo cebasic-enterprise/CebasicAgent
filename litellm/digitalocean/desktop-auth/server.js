@@ -14,6 +14,13 @@
  *      esa URL (nunca se carga) y canjea el code con POST /desktop/exchange + verifier.
  *
  * La llave solo viaja en la respuesta del exchange (cuerpo HTTPS), nunca en una URL.
+ *
+ * MCP (POST /desktop/mcp): expone a la app las herramientas del agente de
+ * cebasicwork (cebasicapi-node /api/agent/*) como servidor MCP Streamable HTTP.
+ * La app manda un token propio del MCP (emitido en el login, ligado a su llave
+ * de LiteLLM). Por cada llamada se firma un JWT corto con el usuario y se llama
+ * a cebasicapi-node; los permisos los calcula cebasicapi-node a partir del usuario.
+ *
  * Sin dependencias: Node 22 (fetch, crypto).
  */
 
@@ -38,7 +45,13 @@ const CFG = {
   maxBudget: Number(env('DESKTOP_KEY_MAX_BUDGET', '20')),
   budgetDuration: env('DESKTOP_KEY_BUDGET_DURATION', '30d'),
   doneUrl: 'http://127.0.0.1/cebasic-desktop/done',
+  // MCP: se activa solo si están los dos secretos.
+  apiUrl: env('CEBASIC_API_URL', 'https://cebasicapi-node-caab21788dab.herokuapp.com').replace(/\/+$/, ''),
+  apiJwtSecret: env('CEBASIC_API_JWT_SECRET', ''),
+  mcpSecret: env('DESKTOP_MCP_SECRET', ''),
+  mcpTokenDays: Number(env('DESKTOP_MCP_TOKEN_DAYS', '180')),
 };
+const MCP_ENABLED = Boolean(CFG.apiJwtSecret && CFG.mcpSecret);
 const CALLBACK = `${CFG.publicBase}/callback`;
 
 const b64url = (buf) => Buffer.from(buf).toString('base64url');
@@ -107,7 +120,149 @@ async function issueKey({ username, name, device, deviceName }) {
     // `models` vacío => toma default_key_generate_params.models de la config de LiteLLM.
   });
   log('llave emitida', { username, alias, replaced });
-  return created.key;
+  return { key: created.key, alias };
+}
+
+// ---------- MCP: herramientas de cebasicapi-node ----------
+
+// Definiciones copiadas del agente de cebasicwork (cebasicapi-node
+// src/services/agentTools.js). Se regeneran con: node sync-tools.js <ruta a cebasicapi-node>
+const TOOLS = require('./tools.json');
+const MCP_INSTRUCTIONS =
+  'Datos del negocio de CeBasic (inventario, precios, ventas, comisiones y tablas del POS) ' +
+  'con los permisos del usuario que inició sesión. Usa resolve_user_context primero si ' +
+  'necesitas saber su rol o sucursal. Las fechas de ventas llegan hasta el día que indique ese contexto.';
+
+const hmac = (data) => b64url(crypto.createHmac('sha256', CFG.mcpSecret).update(data).digest());
+
+/** Token del MCP: {u: usuario, a: alias de la llave, exp}. Firmado con DESKTOP_MCP_SECRET. */
+function mintMcpToken(username, alias) {
+  const body = b64url(JSON.stringify({ u: username, a: alias, exp: Date.now() + CFG.mcpTokenDays * 86400_000 }));
+  return `cbm1.${body}.${hmac(body)}`;
+}
+
+function readMcpToken(token) {
+  const [v, body, sig] = String(token || '').split('.');
+  if (v !== 'cbm1' || !body || !sig) return null;
+  const expected = Buffer.from(hmac(body));
+  const got = Buffer.from(sig);
+  if (expected.length !== got.length || !crypto.timingSafeEqual(expected, got)) return null;
+  try {
+    const t = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (typeof t.u !== 'string' || typeof t.a !== 'string' || !(t.exp > Date.now())) return null;
+    return t;
+  } catch {
+    return null;
+  }
+}
+
+// La llave de LiteLLM del equipo debe seguir existiendo: borrarla (o volver a
+// iniciar sesión, que la rota) revoca también el acceso al MCP.
+const aliasCache = new Map(); // alias -> { ok, exp }
+async function aliasActive(alias) {
+  const hit = aliasCache.get(alias);
+  if (hit && hit.exp > Date.now()) return hit.ok;
+  const data = await litellm(`/key/list?key_alias=${encodeURIComponent(alias)}&size=1`);
+  const ok = Array.isArray(data.keys) && data.keys.length > 0;
+  aliasCache.set(alias, { ok, exp: Date.now() + 5 * 60_000 });
+  return ok;
+}
+
+/** JWT HS256 de corta vida que acepta requireAuth de cebasicapi-node. */
+function apiJwt(usuario) {
+  const enc = (o) => b64url(JSON.stringify(o));
+  const now = Math.floor(Date.now() / 1000);
+  const head = `${enc({ alg: 'HS256', typ: 'JWT' })}.${enc({ usuario, isAdmin: false, iat: now, exp: now + 300 })}`;
+  return `${head}.${b64url(crypto.createHmac('sha256', CFG.apiJwtSecret).update(head).digest())}`;
+}
+
+async function callApiTool(usuario, name, args) {
+  const r = await fetch(`${CFG.apiUrl}/api/agent/${name}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiJwt(usuario)}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args || {}),
+    signal: AbortSignal.timeout(90_000),
+  });
+  const payload = await r.json().catch(() => ({ status: 'error', message: `HTTP ${r.status}` }));
+  return { ok: r.ok && payload.status !== 'error', payload };
+}
+
+// query_sql solo para admins (como en cebasicwork). El rol lo dice cebasicapi-node.
+const adminCache = new Map(); // usuario -> { isAdmin, exp }
+async function isAdmin(usuario) {
+  const hit = adminCache.get(usuario);
+  if (hit && hit.exp > Date.now()) return hit.isAdmin;
+  const { ok, payload } = await callApiTool(usuario, 'resolve_user_context', {});
+  const value = ok && Boolean(payload.scope && payload.scope.isAdmin);
+  adminCache.set(usuario, { isAdmin: value, exp: Date.now() + 10 * 60_000 });
+  return value;
+}
+
+async function toolsFor(usuario) {
+  const admin = await isAdmin(usuario).catch(() => false);
+  return TOOLS.filter((t) => t.name !== 'query_sql' || admin);
+}
+
+const MAX_RESULT_CHARS = 60_000;
+
+async function mcpMethod(usuario, msg) {
+  const { method, params = {} } = msg;
+  if (method === 'initialize') {
+    return {
+      protocolVersion: params.protocolVersion || '2025-06-18',
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: { name: 'cebasic', version: '1.0.0' },
+      instructions: MCP_INSTRUCTIONS,
+    };
+  }
+  if (method === 'ping') return {};
+  if (method === 'tools/list') return { tools: await toolsFor(usuario) };
+  if (method === 'tools/call') {
+    const name = String(params.name || '');
+    if (!(await toolsFor(usuario)).some((t) => t.name === name)) {
+      return { content: [{ type: 'text', text: `Herramienta no disponible: ${name}` }], isError: true };
+    }
+    const t0 = Date.now();
+    const { ok, payload } = await callApiTool(usuario, name, params.arguments);
+    log('mcp tool', { usuario, tool: name, ok, ms: Date.now() - t0 });
+    let text = JSON.stringify(payload);
+    if (text.length > MAX_RESULT_CHARS) {
+      text = `${text.slice(0, MAX_RESULT_CHARS)}… [resultado recortado: pide menos filas o filtra más]`;
+    }
+    return { content: [{ type: 'text', text }], isError: !ok };
+  }
+  const err = new Error(`Método no soportado: ${method}`);
+  err.code = -32601;
+  throw err;
+}
+
+async function handleMcp(req, res) {
+  if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' }, { Allow: 'POST' });
+  const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const tok = readMcpToken(auth);
+  if (!tok || !(await aliasActive(tok.a))) {
+    return send(res, 401, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Sesión de CeBasic inválida o expirada. Vuelve a iniciar sesión.' } });
+  }
+  let body;
+  try {
+    body = await readJson(req, 256 * 1024);
+  } catch {
+    return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON inválido' } });
+  }
+  const one = async (msg) => {
+    if (!msg || msg.id === undefined || msg.id === null) return null; // notificación
+    try {
+      return { jsonrpc: '2.0', id: msg.id, result: await mcpMethod(tok.u, msg) };
+    } catch (err) {
+      return { jsonrpc: '2.0', id: msg.id, error: { code: err.code || -32603, message: err.message || 'Error interno' } };
+    }
+  };
+  if (Array.isArray(body)) {
+    const out = (await Promise.all(body.map(one))).filter(Boolean);
+    return out.length ? send(res, 200, out) : send(res, 202, '');
+  }
+  const out = await one(body);
+  return out ? send(res, 200, out) : send(res, 202, '');
 }
 
 // ---------- HTTP ----------
@@ -125,12 +280,12 @@ function send(res, status, body, headers = {}) {
 const redirect = (res, url) => send(res, 302, '', { Location: url });
 const done = (res, params) => redirect(res, `${CFG.doneUrl}?${new URLSearchParams(params)}`);
 
-function readJson(req) {
+function readJson(req, limit = 4096) {
   return new Promise((resolve, reject) => {
     let raw = '';
     req.on('data', (c) => {
       raw += c;
-      if (raw.length > 4096) reject(new Error('body demasiado grande'));
+      if (raw.length > limit) reject(new Error('body demasiado grande'));
     });
     req.on('end', () => {
       try {
@@ -150,7 +305,11 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://local');
   const path = url.pathname.replace(/\/+$/, '');
 
-  if (path === '/desktop/health') return send(res, 200, { ok: true });
+  if (path === '/desktop/health') return send(res, 200, { ok: true, mcp: MCP_ENABLED });
+  if (path === '/desktop/mcp') {
+    if (!MCP_ENABLED) return send(res, 503, { error: 'mcp_disabled' });
+    return handleMcp(req, res);
+  }
 
   if (req.method === 'GET' && path === '/desktop/login') {
     if (rateLimited(clientIp(req))) return send(res, 429, 'Demasiados intentos. Espera unos minutos.');
@@ -207,9 +366,10 @@ async function handle(req, res) {
     const username = String(info.sub || '').toLowerCase();
     if (!/^[a-z0-9._-]{1,64}$/.test(username)) return done(res, { error: 'user' });
     const name = String(info.name || info.preferred_username || username).slice(0, 120);
-    const key = await issueKey({ username, name, device: p.device, deviceName: p.deviceName });
+    const { key, alias } = await issueKey({ username, name, device: p.device, deviceName: p.deviceName });
+    const mcpToken = MCP_ENABLED ? mintMcpToken(username, alias) : null;
     const code = rand();
-    codes.set(code, { challenge: p.challenge, key, username, name, exp: Date.now() + 2 * 60_000 });
+    codes.set(code, { challenge: p.challenge, key, mcpToken, username, name, exp: Date.now() + 2 * 60_000 });
     return done(res, { code });
   }
 
@@ -225,7 +385,14 @@ async function handle(req, res) {
     if (expected.length !== got.length || !crypto.timingSafeEqual(expected, got)) {
       return send(res, 400, { error: 'invalid_verifier' });
     }
-    return send(res, 200, { key: c.key, username: c.username, name: c.name, litellm_host: CFG.litellmPublic });
+    return send(res, 200, {
+      key: c.key,
+      username: c.username,
+      name: c.name,
+      litellm_host: CFG.litellmPublic,
+      mcp_url: c.mcpToken ? `${CFG.publicBase}/mcp` : null,
+      mcp_token: c.mcpToken,
+    });
   }
 
   return send(res, 404, 'Not found');
@@ -238,4 +405,4 @@ http
       if (!res.headersSent) send(res, 500, 'Error interno. Intenta de nuevo.');
     });
   })
-  .listen(CFG.port, () => log('desktop-auth escuchando', { port: CFG.port, callback: CALLBACK }));
+  .listen(CFG.port, () => log('desktop-auth escuchando', { port: CFG.port, callback: CALLBACK, mcp: MCP_ENABLED }));
