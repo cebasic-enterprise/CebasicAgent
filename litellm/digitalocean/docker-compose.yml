@@ -107,6 +107,19 @@ services:
     depends_on:
       - redis
 
+  desktop-auth:
+    # Login de CeBasic para CeBasic Agent Desktop: emite llaves de LiteLLM por usuario/equipo.
+    build: ./desktop-auth
+    image: cebasic-desktop-auth:local
+    restart: always
+    env_file: .env.desktop
+    environment:
+      PORT: "3100"
+      LITELLM_ADMIN_URL: http://litellm:4000
+    depends_on:
+      - litellm
+      - oidc
+
   redis:
     image: docker.io/library/redis:7-alpine
     restart: always

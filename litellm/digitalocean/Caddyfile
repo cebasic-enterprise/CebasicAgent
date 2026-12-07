@@ -12,12 +12,16 @@
 	reverse_proxy librechat:3080
 }
 
-# Login de CeBasic (OIDC de cebasicapi-node). Solo se publica /oidc: el resto
+# Login de CeBasic (OIDC de cebasicapi-node). Solo se publican /oidc y /desktop: el resto
 # de rutas de la API no se expone desde este servidor.
 {$LOGIN_DOMAIN} {
 	encode gzip
 	handle /oidc* {
 		reverse_proxy oidc:3000
+	}
+	# Login de la app de escritorio (emite llaves de LiteLLM).
+	handle /desktop* {
+		reverse_proxy desktop-auth:3100
 	}
 	handle {
 		respond "Not found" 404
