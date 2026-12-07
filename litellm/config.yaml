@@ -27,6 +27,10 @@ model_list:
 
 litellm_settings:
   drop_params: true
+  # Modelos por defecto de cada llave nueva (si se crea sin `models`).
+  # Para dar más modelos a alguien, se indican al crear o editar su llave.
+  default_key_generate_params:
+    models: ["claude-sonnet", "gpt-luna", "gemini-flash"]
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY

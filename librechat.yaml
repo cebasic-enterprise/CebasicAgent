@@ -118,10 +118,9 @@ endpoints:
       apiKey: "${LITELLM_API_KEY}"
       baseURL: "http://litellm:4000/v1"
       models:
+        # Modelos que ven los usuarios. claude-haiku sigue en LiteLLM solo para los títulos.
         default:
           - "claude-sonnet"
-          - "claude-haiku"
-          - "gpt"
           - "gpt-luna"
           - "gemini-flash"
         fetch: false
