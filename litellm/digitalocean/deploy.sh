@@ -28,6 +28,7 @@ cp "$ROOT"/branding/*.{png,svg} "$STAGE/branding/"
 cp "$HERE"/oidc/{Dockerfile,.dockerignore} "$STAGE/oidc/"
 mkdir -p "$STAGE/desktop-auth"
 cp "$HERE"/desktop-auth/{Dockerfile,server.js,tools.json} "$STAGE/desktop-auth/"
+cp -R "$HERE/descargar" "$STAGE/descargar"
 
 echo "→ Código OIDC: $OIDC_REF de $OIDC_REPO"
 git -C "$OIDC_REPO" fetch -q origin

@@ -19,7 +19,14 @@
 	handle /oidc* {
 		reverse_proxy oidc:3000
 	}
-	# Actualizaciones de la app de escritorio (archivos estáticos, los sube cebasic/release-mac.sh).
+	# Página de descargas de CeBasic Agent (Mac y Windows).
+	redir /descargar /descargar/ 308
+	handle /descargar/* {
+		root * /srv
+		header Cache-Control "no-cache"
+		file_server
+	}
+	# Actualizaciones de la app de escritorio (archivos estáticos, los suben cebasic/release-mac.sh y release-win.sh).
 	handle /desktop/updates/* {
 		root * /srv
 		header /desktop/updates/*.json Cache-Control "no-cache"

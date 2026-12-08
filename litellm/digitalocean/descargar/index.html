@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Descargar CeBasic Agent</title>
+<link rel="icon" href="icon.png">
+<style>
+  :root {
+    --bg: #1f2125; --card: #2a2d32; --card-hover: #30343a; --border: #3a3e45;
+    --text: #f4f4f5; --muted: #a1a1aa; --lime: #b5d300; --lime-text: #c8e33a;
+    --lime-soft: rgba(181, 211, 0, .12);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    padding: 48px 16px 32px; background: var(--bg); color: var(--text);
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    background-image:
+      linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+    background-size: 14px 14px;
+  }
+  header { text-align: center; margin-bottom: 36px; }
+  header img { width: 88px; height: 88px; border-radius: 20px; display: block; margin: 0 auto 18px; }
+  h1 { margin: 0 0 8px; font-size: 28px; font-weight: 650; letter-spacing: -.02em; }
+  header p { margin: 0; color: var(--muted); font-size: 15px; }
+  main { width: 100%; max-width: 760px; display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 640px) { main { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 24px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .card.recommended { border-color: var(--lime); box-shadow: 0 0 0 3px var(--lime-soft); }
+  .top { display: flex; align-items: center; gap: 12px; }
+  .top svg { width: 30px; height: 30px; flex-shrink: 0; fill: var(--text); }
+  .top h2 { margin: 0; font-size: 18px; font-weight: 600; }
+  .top .req { color: var(--muted); font-size: 13px; }
+  .tag {
+    margin-left: auto; font-size: 11px; font-weight: 600; color: var(--lime-text);
+    background: var(--lime-soft); border-radius: 999px; padding: 3px 9px; display: none;
+  }
+  .recommended .tag { display: inline-block; }
+  a.btn {
+    display: flex; align-items: center; justify-content: center; gap: 8px; height: 42px;
+    border-radius: 8px; background: var(--lime); color: #1a1c10; font-weight: 600; font-size: 15px;
+    text-decoration: none; transition: filter .15s;
+  }
+  a.btn:hover { filter: brightness(1.08); }
+  a.btn svg { width: 18px; height: 18px; fill: currentColor; }
+  .meta { color: var(--muted); font-size: 13px; text-align: center; min-height: 18px; }
+  ol { margin: 0; padding-left: 20px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+  ol b { color: var(--text); font-weight: 600; }
+  footer { margin-top: 36px; color: var(--muted); font-size: 13px; text-align: center; line-height: 1.6; }
+</style>
+</head>
+<body>
+<header>
+  <img src="icon.png" alt="CeBasic Agent">
+  <h1>CeBasic Agent</h1>
+  <p>El asistente de IA de CeBasic para tu computadora. Entra con tu usuario de CeBasic.</p>
+</header>
+
+<main>
+  <section class="card" id="mac">
+    <div class="top">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.37 12.6c-.02-2.13 1.74-3.16 1.82-3.21-1-1.45-2.54-1.65-3.08-1.67-1.31-.13-2.56.77-3.22.77-.67 0-1.69-.75-2.78-.73-1.43.02-2.75.83-3.48 2.11-1.49 2.58-.38 6.39 1.06 8.48.71 1.02 1.55 2.17 2.65 2.13 1.07-.04 1.47-.69 2.76-.69 1.28 0 1.65.69 2.77.67 1.15-.02 1.87-1.04 2.57-2.07.81-1.18 1.14-2.33 1.16-2.39-.03-.01-2.22-.85-2.24-3.39zM14.25 6.34c.59-.71.98-1.7.87-2.69-.84.03-1.86.56-2.47 1.27-.54.63-1.02 1.64-.89 2.61.94.07 1.9-.48 2.49-1.19z"/></svg>
+      <div><h2>Mac</h2><div class="req">Apple Silicon (M1 o más nuevo)</div></div>
+      <span class="tag">Tu equipo</span>
+    </div>
+    <a class="btn" href="/desktop/updates/darwin-arm64/CeBasic-Agent-darwin-arm64.zip">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16l-5-5h3V4h4v7h3l-5 5zm-7 2h14v2H5v-2z"/></svg>
+      Descargar para Mac
+    </a>
+    <div class="meta" data-platform="darwin-arm64">.zip</div>
+    <ol>
+      <li>Abre el <b>.zip</b> descargado.</li>
+      <li>Arrastra <b>CeBasic Agent</b> a <b>Aplicaciones</b> y ábrela.</li>
+      <li>Entra con tu usuario y contraseña de CeBasic.</li>
+    </ol>
+  </section>
+
+  <section class="card" id="win">
+    <div class="top">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5l7.5-1v7H3v-6zm8.5-1.15L21 3v8.5h-9.5V4.35zM3 12.5h7.5v7L3 18.5v-6zm8.5 0H21V21l-9.5-1.35V12.5z"/></svg>
+      <div><h2>Windows</h2><div class="req">Windows 10 u 11 (64 bits)</div></div>
+      <span class="tag">Tu equipo</span>
+    </div>
+    <a class="btn" href="/desktop/updates/win32-x64/CeBasic-Agent-win32-x64-setup.exe">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16l-5-5h3V4h4v7h3l-5 5zm-7 2h14v2H5v-2z"/></svg>
+      Descargar para Windows
+    </a>
+    <div class="meta" data-platform="win32-x64">.exe</div>
+    <ol>
+      <li>Abre el instalador descargado.</li>
+      <li>Si aparece <b>"Windows protegió tu PC"</b>, da clic en <b>Más información → Ejecutar de todas formas</b>.</li>
+      <li>Entra con tu usuario y contraseña de CeBasic.</li>
+    </ol>
+  </section>
+</main>
+
+<footer>
+  Las actualizaciones llegan solas: cuando haya una versión nueva aparece un botón arriba de <b>Ajustes</b>.<br>
+  Uso interno de CeBasic / Credibasic.
+</footer>
+
+<script>
+  // Versión y tamaño de cada instalador, desde los releases.json que publican los scripts de release.
+  const fmtDate = (iso) => {
+    try { return new Date(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }); }
+    catch { return ''; }
+  };
+  document.querySelectorAll('[data-platform]').forEach(async (el) => {
+    const kind = el.textContent;
+    try {
+      const r = await fetch(`/desktop/updates/${el.dataset.platform}/releases.json`, { cache: 'no-store' });
+      const feed = await r.json();
+      const rel = (feed.releases || []).find((x) => x.version === feed.currentRelease);
+      const date = rel && rel.updateTo && rel.updateTo.pub_date ? ` · ${fmtDate(rel.updateTo.pub_date)}` : '';
+      el.textContent = `Versión ${feed.currentRelease}${date} · ${kind}`;
+    } catch { /* deja solo el tipo de archivo */ }
+  });
+  // Resalta la tarjeta del sistema de quien visita.
+  const ua = navigator.userAgent;
+  const mine = /Windows/i.test(ua) ? 'win' : /Mac/i.test(ua) ? 'mac' : null;
+  if (mine) document.getElementById(mine).classList.add('recommended');
+</script>
+</body>
+</html>
