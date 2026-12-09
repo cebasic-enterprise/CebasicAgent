@@ -27,7 +27,8 @@
   header img { width: 88px; height: 88px; border-radius: 20px; display: block; margin: 0 auto 18px; }
   h1 { margin: 0 0 8px; font-size: 28px; font-weight: 650; letter-spacing: -.02em; }
   header p { margin: 0; color: var(--muted); font-size: 15px; }
-  main { width: 100%; max-width: 760px; display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+  main { width: 100%; max-width: 1080px; display: grid; gap: 16px; grid-template-columns: repeat(3, 1fr); }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 640px) { main { grid-template-columns: 1fr; } }
   .card {
     background: var(--card); border: 1px solid var(--border); border-radius: 14px;
@@ -67,14 +68,32 @@
   <section class="card" id="mac">
     <div class="top">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.37 12.6c-.02-2.13 1.74-3.16 1.82-3.21-1-1.45-2.54-1.65-3.08-1.67-1.31-.13-2.56.77-3.22.77-.67 0-1.69-.75-2.78-.73-1.43.02-2.75.83-3.48 2.11-1.49 2.58-.38 6.39 1.06 8.48.71 1.02 1.55 2.17 2.65 2.13 1.07-.04 1.47-.69 2.76-.69 1.28 0 1.65.69 2.77.67 1.15-.02 1.87-1.04 2.57-2.07.81-1.18 1.14-2.33 1.16-2.39-.03-.01-2.22-.85-2.24-3.39zM14.25 6.34c.59-.71.98-1.7.87-2.69-.84.03-1.86.56-2.47 1.27-.54.63-1.02 1.64-.89 2.61.94.07 1.9-.48 2.49-1.19z"/></svg>
-      <div><h2>Mac</h2><div class="req">Apple Silicon (M1 o más nuevo)</div></div>
+      <div><h2>Mac Apple Silicon</h2><div class="req">M1, M2, M3, M4 o más nuevo</div></div>
       <span class="tag">Tu equipo</span>
     </div>
     <a class="btn" href="/desktop/updates/darwin-arm64/CeBasic-Agent-darwin-arm64.zip">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16l-5-5h3V4h4v7h3l-5 5zm-7 2h14v2H5v-2z"/></svg>
-      Descargar para Mac
+      Descargar para Mac Apple Silicon
     </a>
     <div class="meta" data-platform="darwin-arm64">.zip</div>
+    <ol>
+      <li>Abre el <b>.zip</b> descargado.</li>
+      <li>Arrastra <b>CeBasic Agent</b> a <b>Aplicaciones</b> y ábrela.</li>
+      <li>Entra con tu usuario y contraseña de CeBasic.</li>
+    </ol>
+  </section>
+
+  <section class="card" id="mac-intel">
+    <div class="top">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.37 12.6c-.02-2.13 1.74-3.16 1.82-3.21-1-1.45-2.54-1.65-3.08-1.67-1.31-.13-2.56.77-3.22.77-.67 0-1.69-.75-2.78-.73-1.43.02-2.75.83-3.48 2.11-1.49 2.58-.38 6.39 1.06 8.48.71 1.02 1.55 2.17 2.65 2.13 1.07-.04 1.47-.69 2.76-.69 1.28 0 1.65.69 2.77.67 1.15-.02 1.87-1.04 2.57-2.07.81-1.18 1.14-2.33 1.16-2.39-.03-.01-2.22-.85-2.24-3.39zM14.25 6.34c.59-.71.98-1.7.87-2.69-.84.03-1.86.56-2.47 1.27-.54.63-1.02 1.64-.89 2.61.94.07 1.9-.48 2.49-1.19z"/></svg>
+      <div><h2>Mac Intel</h2><div class="req">Mac con procesador Intel</div></div>
+      <span class="tag">Tu equipo</span>
+    </div>
+    <a class="btn" href="/desktop/updates/darwin-x64/CeBasic-Agent-darwin-x64.zip">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16l-5-5h3V4h4v7h3l-5 5zm-7 2h14v2H5v-2z"/></svg>
+      Descargar para Mac Intel
+    </a>
+    <div class="meta" data-platform="darwin-x64">.zip</div>
     <ol>
       <li>Abre el <b>.zip</b> descargado.</li>
       <li>Arrastra <b>CeBasic Agent</b> a <b>Aplicaciones</b> y ábrela.</li>
@@ -124,8 +143,21 @@
   });
   // Resalta la tarjeta del sistema de quien visita.
   const ua = navigator.userAgent;
-  const mine = /Windows/i.test(ua) ? 'win' : /Mac/i.test(ua) ? 'mac' : null;
-  if (mine) document.getElementById(mine).classList.add('recommended');
+  const highlight = (id) => document.getElementById(id).classList.add('recommended');
+  if (/Windows/i.test(ua)) highlight('win');
+  else if (/Mac/i.test(ua)) {
+    // Safari y Chrome reportan "Intel" también en Apple Silicon: se distingue por la GPU de WebGL.
+    let appleGpu = false;
+    try {
+      const gl = document.createElement('canvas').getContext('webgl');
+      const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      const gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
+      appleGpu = /Apple (M\d|GPU)/i.test(gpu) || (/Apple/i.test(gpu) && !/Intel|AMD|Radeon/i.test(gpu));
+      if (!/Intel|AMD|Radeon|Apple/i.test(gpu)) appleGpu = null; // sin dato: no resaltar
+    } catch { appleGpu = null; }
+    if (appleGpu === true) highlight('mac');
+    else if (appleGpu === false) highlight('mac-intel');
+  }
 </script>
 </body>
 </html>
