@@ -187,7 +187,8 @@ async function callApiTool(usuario, name, args) {
   return { ok: r.ok && payload.status !== 'error', payload };
 }
 
-// query_sql solo para admins (como en cebasicwork). El rol lo dice cebasicapi-node.
+// query_sql y attendance_report solo para admins (como en cebasicwork). El rol lo dice cebasicapi-node.
+const ADMIN_ONLY_TOOLS = new Set(['query_sql', 'attendance_report']);
 const adminCache = new Map(); // usuario -> { isAdmin, exp }
 async function isAdmin(usuario) {
   const hit = adminCache.get(usuario);
@@ -200,7 +201,7 @@ async function isAdmin(usuario) {
 
 async function toolsFor(usuario) {
   const admin = await isAdmin(usuario).catch(() => false);
-  return TOOLS.filter((t) => t.name !== 'query_sql' || admin);
+  return TOOLS.filter((t) => !ADMIN_ONLY_TOOLS.has(t.name) || admin);
 }
 
 const MAX_RESULT_CHARS = 60_000;

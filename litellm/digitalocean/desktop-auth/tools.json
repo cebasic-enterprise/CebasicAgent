@@ -205,6 +205,83 @@
     }
   },
   {
+    "name": "track_imei",
+    "description": "Rastreo de UN equipo por IMEI o número de serie (igual que la pantalla Rastreo de ceBasicWork): historial completo en orden cronológico con compra, traspasos entre sucursales, venta, devoluciones, fecha, almacén, contraparte (almacén destino/origen, proveedor o cliente) y empleado. El último movimiento es su estado actual (dónde está o si ya se vendió). Úsala para \"¿dónde está el IMEI…?\", \"¿cuándo se traspasó?\", \"¿quién lo vendió?\". Admin y vendedor. Requiere el IMEI/serie completo.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imei": {
+          "type": "string",
+          "description": "IMEI o número de serie completo."
+        }
+      },
+      "required": [
+        "imei"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "transfer_history",
+    "description": "Historial de TRASPASOS entre almacenes/sucursales: folio, fecha, almacén y sucursal de origen y destino, si ya se recibió (entrada registrada), empleado, observaciones, unidades y artículos con IMEI/series. Filtra por fechas, folio, almacén, sucursal, dirección (enviados/recibidos) o modelo/IMEI (q). Por defecto: últimos 30 días, activos. Admin ve todos; el vendedor ve los de SU sucursal (origen o destino) y cualquier traspaso por folio. Para la vida completa de un solo equipo usa track_imei.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "Fecha inicial YYYY-MM-DD (incluida)."
+        },
+        "to": {
+          "type": "string",
+          "description": "Fecha final YYYY-MM-DD (exclusiva: el día siguiente al último que quieres)."
+        },
+        "folio": {
+          "type": "string",
+          "description": "Folio de la salida o de la entrada del traspaso. Ignora las fechas."
+        },
+        "warehouseId": {
+          "type": "integer",
+          "description": "Almacén (origen o destino según direction)."
+        },
+        "branchId": {
+          "type": "integer",
+          "description": "Sucursal (origen o destino según direction)."
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "any",
+            "sent",
+            "received"
+          ],
+          "description": "sent = enviados desde el almacén/sucursal; received = recibidos. Default any."
+        },
+        "q": {
+          "type": "string",
+          "description": "Modelo, descripción, id de artículo o IMEI/serie traspasado."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "cancelled",
+            "any"
+          ],
+          "description": "Default active."
+        },
+        "includeItems": {
+          "type": "boolean",
+          "description": "Incluir artículos con series (default true, primeros 25 traspasos)."
+        },
+        "fullDataset": {
+          "type": "boolean",
+          "description": "true SOLO si el usuario pidió un archivo (PDF/CSV/Excel): trae hasta 5000 traspasos (sin detalle de artículos) y devuelve datasetId para publish_report/export_report."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "query_table",
     "description": "Consulta tipada (SIN SQL). Sin table: catálogo. Tablas: articulos, clientes, ventas, usuarios, formas_pago, sucursales, almacenes, lineas, existencias, listas_precio, precios, empleados (solo admin), folios, folio_detalle, series, folio_series. Folios/detalle/series: cualquier vendedor puede buscar un folio o IMEI de cualquier sucursal. Para el vendedor, existencias y almacenes SIEMPRE se filtran a su propio almacén: query_table nunca devuelve inventario de otra sucursal; para eso usa search_inventory con global:true y q=<modelo concreto>. Ventas agregadas siguen acotadas. NO sirve para tops ni gráficas de un periodo: máx 100 filas. Forma de pago anual: sales_summary groupBy=payment. Costo/utilidad/RFC/proveedor solo admin.",
     "inputSchema": {
@@ -257,7 +334,7 @@
   },
   {
     "name": "query_sql",
-    "description": "SOLO ADMIN. SELECT/WITH con JOINs para consultas complejas que no cubra sales_summary. Incluye TOP 200 (o hasta TOP 5000 con fullDataset:true si el usuario pidió un archivo). Prohibido INSERT/UPDATE/DELETE/CREATE/DROP/EXEC/INTO. No lo uses si basta sales_summary o query_table.\n\nESQUEMA FÍSICO (usa EXACTAMENTE estos nombres de tabla/vista y columna).\nAVISO: los alias lógicos de query_table NO son identificadores SQL válidos. Ni los nombres de tabla (articulos, clientes, ventas, usuarios, formas_pago, sucursales, almacenes, lineas, listas_precio, precios, empleados, folios, folio_detalle, series, folio_series, existencias) ni los de columna (folio, branchId, saleDate, registeredAt, clientId, productId, qty, amount, sellerEmployeeId, commission, utility, description, brand, model, lineId, familyId, family, price, cost) existen en la base: son sólo etiquetas de query_table. En query_sql escribe el identificador físico que está a la derecha de \"->\" (p.ej. productId es v.idArticulo, qty es v.nCantidad, amount es v.nImporte, utility es v.Utilidad, family es a.cFamiliaDescripcion).\n\n[articulos] Artículos (catálogo)\n  FROM vw_Ctl_Articulos a WITH (NOLOCK)\n  productId->a.IdArticulo, description->a.cDescripcion, brand->a.cMarcaDescripcion, model->a.cModeloDescripcion, lineId->a.nClave_Linea, familyId->a.nClave_Familia, family->a.cFamiliaDescripcion, price->a.PrecioConImpuesto, cost->a.nCosto\n  ojo: Filtra familia por a.nClave_Familia (int), no por texto libre; a.cFamiliaDescripcion es char y necesita RTRIM.\n[clientes] Clientes\n  FROM Ctl_Clientes c WITH (NOLOCK)\n  clientId->c.nClave, name->c.cNombreCompleto, status->c.cEstatus, rfc->c.cRFC\n  filtro habitual: c.cEstatus = 'A'\n[ventas] Ventas (vw_DatosReporteador)\n  FROM vw_DatosReporteador v WITH (NOLOCK)\n  folio->v.nFolio, branchId->v.nClave_Sucursal, saleDate->v.dFecha, registeredAt->v.dFecha_Reg, clientId->v.nClave_Cliente, productId->v.idArticulo, qty->v.nCantidad, amount->v.nImporte, sellerEmployeeId->v.cUser_Reg, commission->v.nImporteComision, utility->v.Utilidad\n  ojo: vw_DatosReporteador NO tiene familia/linea/marca/almacen. Para filtrar por familia: JOIN vw_Ctl_Articulos a WITH (NOLOCK) ON a.IdArticulo = v.idArticulo. Vendedor: JOIN Ctl_Usuarios u WITH (NOLOCK) ON u.nClave_Empleado = v.cUser_Reg. Sucursal: JOIN CTL_SUCURSALES s WITH (NOLOCK) ON s.nClave = v.nClave_Sucursal. Utilidad %: v.Utilidad / NULLIF(v.nImporte, 0).\n[usuarios] Usuarios\n  FROM Ctl_Usuarios u WITH (NOLOCK)\n  usuario->u.cCve_Usuario, employeeId->u.nClave_Empleado, firstName->u.cNombres, lastName->u.cApellido_Paterno, isAdmin->u.bAdministrador, active->u.bEstatus\n[formas_pago] Formas de pago por venta\n  FROM vw_VentasFormasPago fp WITH (NOLOCK)\n  folio->fp.nFolio, branchId->fp.nClave_Sucursal, branchName->fp.cDescripcion, saleDate->fp.dFecha, amount->fp.nImporte, cash->fp.nEfectivo, card->fp.nTarjeta, installment->fp.nApartado, vouchers->fp.nVales, ecommerce->fp.nEcommer, payjoy->fp.nPayJoy, change->fp.nCambio\n[sucursales] Sucursales\n  FROM CTL_SUCURSALES s WITH (NOLOCK)\n  branchId->s.nClave, name->s.cDescripcion\n[almacenes] Almacenes\n  FROM CTL_ALMACENES a WITH (NOLOCK)\n  warehouseId->a.nClave, name->a.cDescripcion, branchId->a.nClave_Sucursal\n  filtro habitual: a.cEstatus = 'A' AND a.nClave NOT IN (14,15)\n[lineas] Líneas de producto\n  FROM CTL_LINEAS l WITH (NOLOCK)\n  lineId->l.nClave, name->l.cDescripcion\n[listas_precio] Listas de precio\n  FROM Ctl_ListasDePrecio lp WITH (NOLOCK)\n  listId->lp.nClave, name->lp.cDescripcion\n[precios] Precios por lista\n  FROM Ctl_Articulos_Precio p WITH (NOLOCK) JOIN Ctl_Articulos a WITH (NOLOCK) ON a.IdArticulo = p.IdArticulo JOIN Ctl_ListasDePrecio lp WITH (NOLOCK) ON lp.nClave = p.nClave_ListaDePrecio\n  productId->p.IdArticulo, description->a.cDescripcion, listId->p.nClave_ListaDePrecio, listName->lp.cDescripcion, price->p.nPrecio\n[empleados] Empleados\n  FROM Ctl_Empleados e WITH (NOLOCK)\n  employeeId->e.nClave, name->e.cNombreCompleto, firstName->e.cNombres, lastName->e.cApellido_Paterno, jobId->e.nClave_Puesto, hiredAt->e.dFecha_Ingreso\n[folios] Folios de nota (encabezado)\n  FROM Reg_NotasDeVenta_Enc e WITH (NOLOCK)\n  folio->e.nFolio, branchId->e.nClave_Sucursal, warehouseId->e.nClave_Almacen, clientId->e.nClave_Cliente, saleDate->e.dFecha, registeredAt->e.dFecha_Reg, amount->e.nImporte, tax->e.nImpuesto, discount->e.nDescuento, status->e.cEstatus, sellerEmployeeId->e.cUser_Reg\n  filtro habitual: e.cEstatus = 'A'\n[folio_detalle] Detalle de notas de venta\n  FROM vw_NotasDeVenta_Det d WITH (NOLOCK)\n  folio->d.nFolio, branchId->d.nClave_Sucursal, line->d.nRenglon, productId->d.idArticulo, description->d.ArticuloDesc, qty->d.nCantidad, price->d.nPrecio, amount->d.nImporte, tax->d.nImpuesto, discount->d.nDescuento, cost->d.nCosto\n  ojo: Se une al encabezado por nFolio + nClave_Sucursal (las dos).\n[series] Inventario de series / IMEI\n  FROM Ctl_Articulos_Subcodigos s WITH (NOLOCK) JOIN Ctl_Articulos a WITH (NOLOCK) ON a.IdArticulo = s.IdArticulo\n  productId->s.IdArticulo, description->a.cDescripcion, imei->s.cSubCodigo, status->s.cEstatus, sold->s.cVendido, activated->s.cActivado, supplierId->s.nClave_Proveedor\n[folio_series] Series / IMEI vendidos por folio\n  FROM vw_NotasDeVenta_Det_Subcodigos vs WITH (NOLOCK)\n  folio->vs.nFolio, branchId->vs.nClave_Sucursal, productId->vs.idArticulo, description->vs.ArticuloDescripcion, imei->vs.cSubCodigo\n[existencias] Existencias por almacén\n  FROM vw_ExistenciasPorAlmacen e WITH (NOLOCK) JOIN vw_Ctl_Articulos a WITH (NOLOCK) ON a.IdArticulo = e.IdArticulo\n  productId->e.IdArticulo, description->a.cDescripcion, brand->a.cMarcaDescripcion, warehouseId->e.nClave_Almacen, qty->e.nExistencia, price->a.PrecioConImpuesto\n  filtro habitual: e.nExistencia > 0\n\nFAMILIAS reales (a.nClave_Familia): SIN FAMILIA(0), CELULARES(1), ACCESORIOS(2), REFACCIONES(3), SERVICIOS(4), FICHAS(5), EQUIPO DE COMPUTO(6), RECARGA RAM(8), TARJETAS IOS/ANDROID(9), CONSOLAS(11), TABLETS(12), TARJETAS SIM(13), EQUIPO DE TRANSPORTE(14). NO existe familia \"TELEFONIA\"; si el usuario dice \"telefonía\" son CELULARES(1) (y si acaso las líneas de teléfono a.nClave_Linea IN (1,17,38)). Aclárale cuál usaste.\nFechas de venta: v.dFecha_Reg (datetime). Rango cerrado-abierto: >= inicio AND < inicio del mes siguiente.",
+    "description": "SOLO ADMIN. SELECT/WITH con JOINs para consultas complejas que no cubra sales_summary. Incluye TOP 200 (o hasta TOP 5000 con fullDataset:true si el usuario pidió un archivo). Prohibido INSERT/UPDATE/DELETE/CREATE/DROP/EXEC/INTO. No lo uses si basta sales_summary o query_table.\n\nESQUEMA FÍSICO (usa EXACTAMENTE estos nombres de tabla/vista y columna).\nAVISO: los alias lógicos de query_table NO son identificadores SQL válidos. Ni los nombres de tabla (articulos, clientes, ventas, usuarios, formas_pago, sucursales, almacenes, lineas, listas_precio, precios, empleados, checadas, turnos, horarios, folios, folio_detalle, series, folio_series, existencias) ni los de columna (folio, branchId, saleDate, registeredAt, clientId, productId, qty, amount, sellerEmployeeId, commission, utility, description, brand, model, lineId, familyId, family, price, cost) existen en la base: son sólo etiquetas de query_table. En query_sql escribe el identificador físico que está a la derecha de \"->\" (p.ej. productId es v.idArticulo, qty es v.nCantidad, amount es v.nImporte, utility es v.Utilidad, family es a.cFamiliaDescripcion).\n\n[articulos] Artículos (catálogo)\n  FROM vw_Ctl_Articulos a WITH (NOLOCK)\n  productId->a.IdArticulo, description->a.cDescripcion, brand->a.cMarcaDescripcion, model->a.cModeloDescripcion, lineId->a.nClave_Linea, familyId->a.nClave_Familia, family->a.cFamiliaDescripcion, price->a.PrecioConImpuesto, cost->a.nCosto\n  ojo: Filtra familia por a.nClave_Familia (int), no por texto libre; a.cFamiliaDescripcion es char y necesita RTRIM.\n[clientes] Clientes\n  FROM Ctl_Clientes c WITH (NOLOCK)\n  clientId->c.nClave, name->c.cNombreCompleto, status->c.cEstatus, rfc->c.cRFC\n  filtro habitual: c.cEstatus = 'A'\n[ventas] Ventas (vw_DatosReporteador)\n  FROM vw_DatosReporteador v WITH (NOLOCK)\n  folio->v.nFolio, branchId->v.nClave_Sucursal, saleDate->v.dFecha, registeredAt->v.dFecha_Reg, clientId->v.nClave_Cliente, productId->v.idArticulo, qty->v.nCantidad, amount->v.nImporte, sellerEmployeeId->v.cUser_Reg, commission->v.nImporteComision, utility->v.Utilidad\n  ojo: vw_DatosReporteador NO tiene familia/linea/marca/almacen. Para filtrar por familia: JOIN vw_Ctl_Articulos a WITH (NOLOCK) ON a.IdArticulo = v.idArticulo. Vendedor: JOIN Ctl_Usuarios u WITH (NOLOCK) ON u.nClave_Empleado = v.cUser_Reg. Sucursal: JOIN CTL_SUCURSALES s WITH (NOLOCK) ON s.nClave = v.nClave_Sucursal. Utilidad %: v.Utilidad / NULLIF(v.nImporte, 0).\n[usuarios] Usuarios\n  FROM Ctl_Usuarios u WITH (NOLOCK)\n  usuario->u.cCve_Usuario, employeeId->u.nClave_Empleado, firstName->u.cNombres, lastName->u.cApellido_Paterno, isAdmin->u.bAdministrador, active->u.bEstatus\n[formas_pago] Formas de pago por venta\n  FROM vw_VentasFormasPago fp WITH (NOLOCK)\n  folio->fp.nFolio, branchId->fp.nClave_Sucursal, branchName->fp.cDescripcion, saleDate->fp.dFecha, amount->fp.nImporte, cash->fp.nEfectivo, card->fp.nTarjeta, installment->fp.nApartado, vouchers->fp.nVales, ecommerce->fp.nEcommer, payjoy->fp.nPayJoy, change->fp.nCambio\n[sucursales] Sucursales\n  FROM CTL_SUCURSALES s WITH (NOLOCK)\n  branchId->s.nClave, name->s.cDescripcion\n[almacenes] Almacenes\n  FROM CTL_ALMACENES a WITH (NOLOCK)\n  warehouseId->a.nClave, name->a.cDescripcion, branchId->a.nClave_Sucursal\n  filtro habitual: a.cEstatus = 'A' AND a.nClave NOT IN (14,15)\n[lineas] Líneas de producto\n  FROM CTL_LINEAS l WITH (NOLOCK)\n  lineId->l.nClave, name->l.cDescripcion\n[listas_precio] Listas de precio\n  FROM Ctl_ListasDePrecio lp WITH (NOLOCK)\n  listId->lp.nClave, name->lp.cDescripcion\n[precios] Precios por lista\n  FROM Ctl_Articulos_Precio p WITH (NOLOCK) JOIN Ctl_Articulos a WITH (NOLOCK) ON a.IdArticulo = p.IdArticulo JOIN Ctl_ListasDePrecio lp WITH (NOLOCK) ON lp.nClave = p.nClave_ListaDePrecio\n  productId->p.IdArticulo, description->a.cDescripcion, listId->p.nClave_ListaDePrecio, listName->lp.cDescripcion, price->p.nPrecio\n[empleados] Empleados\n  FROM Ctl_Empleados e WITH (NOLOCK)\n  employeeId->e.nClave, name->e.cNombreCompleto, firstName->e.cNombres, lastName->e.cApellido_Paterno, jobId->e.nClave_Puesto, hiredAt->e.dFecha_Ingreso\n[checadas] Checadas del checador (una fila por entrada/salida)\n  FROM Checado ch WITH (NOLOCK) JOIN Ctl_Empleados e WITH (NOLOCK) ON e.nClave = ch.nClave_Empleado LEFT JOIN CTL_SUCURSALES s WITH (NOLOCK) ON s.nClave = ch.nClave_Sucursal\n  folio->ch.nFolio, employeeId->ch.nClave_Empleado, name->e.cNombreCompleto, branchId->ch.nClave_Sucursal, branchName->s.cDescripcion, checkedAt->ch.dFechaHora, type->ch.cTipoChecado, lateMinutes->ch.cTipoChecado/ch.cRetardo, workedMinutes->ch.cTipoChecado/ch.cRetardo, justified->ch.cJustificado\n  filtro habitual: ch.cEstatus = 'A'\n  ojo: ch.cTipoChecado: 'E' = entrada, 'S' = salida. ch.cRetardo es texto HH:MM: en una ENTRADA es el retraso (vacío si llegó dentro de la tolerancia), en una SALIDA son las horas trabajadas. ch.dFechaHora es hora local. cJustificado S/N.\n[turnos] Turnos (catálogo)\n  FROM Ctl_Turnos t WITH (NOLOCK)\n  shiftId->t.nClave, name->t.cDescripcion, status->t.cEstatus\n  ojo: t.cEstatus: 'A' activo, 'C' cancelado. La descripción a veces es el nombre de una persona o sucursal. Horario por día en Ctl_Turnos_Detalle (nClave_Turno, nDia 0=domingo..6=sábado, cHoraEntrada, nHorasJornada, nHorasComida); empleado->turno en Ctl_Empleados.nClave_Turno.\n[horarios] Horarios por empleado y día (vw_HorariosChecadorPorEmpleado)\n  FROM vw_HorariosChecadorPorEmpleado h WITH (NOLOCK)\n  employeeId->h.nClave, name->h.cNombreCompleto, checkType->h.cTipoChecado, toleranceMin->h.nToleranciaMin, weekday->h.nDia, dayName->h.Dia, entryTime->h.cHoraEntrada, exitTime->h.cHoraSalida, shiftHours->h.nHorasJornada, lunchHours->h.nHorasComida\n  ojo: h.nDia: 0=domingo..6=sábado. h.cHoraSalida ya viene calculada (entrada + jornada).\n[folios] Folios de nota (encabezado)\n  FROM Reg_NotasDeVenta_Enc e WITH (NOLOCK)\n  folio->e.nFolio, branchId->e.nClave_Sucursal, warehouseId->e.nClave_Almacen, clientId->e.nClave_Cliente, saleDate->e.dFecha, registeredAt->e.dFecha_Reg, amount->e.nImporte, tax->e.nImpuesto, discount->e.nDescuento, status->e.cEstatus, sellerEmployeeId->e.cUser_Reg\n  filtro habitual: e.cEstatus = 'A'\n[folio_detalle] Detalle de notas de venta\n  FROM vw_NotasDeVenta_Det d WITH (NOLOCK)\n  folio->d.nFolio, branchId->d.nClave_Sucursal, line->d.nRenglon, productId->d.idArticulo, description->d.ArticuloDesc, qty->d.nCantidad, price->d.nPrecio, amount->d.nImporte, tax->d.nImpuesto, discount->d.nDescuento, cost->d.nCosto\n  ojo: Se une al encabezado por nFolio + nClave_Sucursal (las dos).\n[series] Inventario de series / IMEI\n  FROM Ctl_Articulos_Subcodigos s WITH (NOLOCK) JOIN Ctl_Articulos a WITH (NOLOCK) ON a.IdArticulo = s.IdArticulo\n  productId->s.IdArticulo, description->a.cDescripcion, imei->s.cSubCodigo, status->s.cEstatus, sold->s.cVendido, activated->s.cActivado, supplierId->s.nClave_Proveedor\n[folio_series] Series / IMEI vendidos por folio\n  FROM vw_NotasDeVenta_Det_Subcodigos vs WITH (NOLOCK)\n  folio->vs.nFolio, branchId->vs.nClave_Sucursal, productId->vs.idArticulo, description->vs.ArticuloDescripcion, imei->vs.cSubCodigo\n[existencias] Existencias por almacén\n  FROM vw_ExistenciasPorAlmacen e WITH (NOLOCK) JOIN vw_Ctl_Articulos a WITH (NOLOCK) ON a.IdArticulo = e.IdArticulo\n  productId->e.IdArticulo, description->a.cDescripcion, brand->a.cMarcaDescripcion, warehouseId->e.nClave_Almacen, qty->e.nExistencia, price->a.PrecioConImpuesto\n  filtro habitual: e.nExistencia > 0\n\nFAMILIAS reales (a.nClave_Familia): SIN FAMILIA(0), CELULARES(1), ACCESORIOS(2), REFACCIONES(3), SERVICIOS(4), FICHAS(5), EQUIPO DE COMPUTO(6), RECARGA RAM(8), TARJETAS IOS/ANDROID(9), CONSOLAS(11), TABLETS(12), TARJETAS SIM(13), EQUIPO DE TRANSPORTE(14). NO existe familia \"TELEFONIA\"; si el usuario dice \"telefonía\" son CELULARES(1) (y si acaso las líneas de teléfono a.nClave_Linea IN (1,17,38)). Aclárale cuál usaste.\nFechas de venta: v.dFecha_Reg (datetime). Rango cerrado-abierto: >= inicio AND < inicio del mes siguiente.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -277,6 +354,51 @@
       "required": [
         "sql"
       ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "attendance_report",
+    "description": "SOLO ADMIN. Reporte del checador y turnos de empleados activos. groupBy: employee (default; una fila por empleado), day (una fila por día) o branch (una fila por sucursal donde checaron). Rango: period (today|yesterday|this_month|previous_month|previous_week; sin nada = últimos 7 días) o from/to YYYY-MM-DD (fin exclusivo, máx 93 días). Filtros: branchId (id de la tabla sucursales), employeeId, q (nombre del empleado), onlyLate=true (solo quien tuvo retardos). Columnas: lateCount = entradas con retraso fuera de tolerancia, lateMinutes = minutos de retraso acumulados, lateJustified = retardos justificados, hoursWorked = horas trabajadas (suma de salidas), scheduledDays = días laborables según su turno, daysWithEntry = días con entrada, daysWithoutCheck = días programados sin entrada (indicio de falta: no hay vacaciones/permisos en la base; no incluye a quienes están exentos de checar). Si trae `warning`, el rango pedido está fuera de los datos de la base: díselo al usuario. Para ver checadas sueltas usa query_table table=checadas; para horarios table=horarios.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "period": {
+          "type": "string",
+          "description": "today|yesterday|this_month|previous_month|previous_week (también hoy|ayer|mes_actual|mes_pasado|semana_pasada)"
+        },
+        "from": {
+          "type": "string",
+          "description": "YYYY-MM-DD inicio"
+        },
+        "to": {
+          "type": "string",
+          "description": "YYYY-MM-DD fin EXCLUSIVO"
+        },
+        "groupBy": {
+          "type": "string",
+          "description": "employee|day|branch"
+        },
+        "branchId": {
+          "type": "integer",
+          "description": "Sucursal (id de query_table sucursales)"
+        },
+        "employeeId": {
+          "type": "integer"
+        },
+        "q": {
+          "type": "string",
+          "description": "Nombre (o parte) del empleado"
+        },
+        "onlyLate": {
+          "type": "boolean",
+          "description": "Solo empleados con al menos un retardo"
+        },
+        "fullDataset": {
+          "type": "boolean",
+          "description": "true SOLO si el usuario pidió un archivo (PDF/CSV/Excel): devuelve datasetId para pasarlo a publish_report/export_report."
+        }
+      },
       "additionalProperties": false
     }
   }
