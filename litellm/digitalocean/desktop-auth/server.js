@@ -21,6 +21,10 @@
  * de LiteLLM). Por cada llamada se firma un JWT corto con el usuario y se llama
  * a cebasicapi-node; los permisos los calcula cebasicapi-node a partir del usuario.
  *
+ * También expone las herramientas credibasic_* de MobiPay (Credibasic), de solo lectura:
+ * POST {CREDIBASIC_API_URL}/api/cebasic-agent/<tool> con un JWT corto (aud "credibasic")
+ * que dice usuario, si es admin y sus almacenes del POS; MobiPay los traduce a sucursales.
+ *
  * Sin dependencias: Node 22 (fetch, crypto).
  */
 
@@ -50,6 +54,9 @@ const CFG = {
   apiJwtSecret: env('CEBASIC_API_JWT_SECRET', ''),
   mcpSecret: env('DESKTOP_MCP_SECRET', ''),
   mcpTokenDays: Number(env('DESKTOP_MCP_TOKEN_DAYS', '180')),
+  // Credibasic (MobiPay): se activa solo si están la URL y el secreto.
+  credibasicUrl: env('CREDIBASIC_API_URL', '').replace(/\/+$/, ''),
+  credibasicSecret: env('CEBASIC_AGENT_JWT_SECRET', ''),
 };
 const MCP_ENABLED = Boolean(CFG.apiJwtSecret && CFG.mcpSecret);
 const CALLBACK = `${CFG.publicBase}/callback`;
@@ -131,7 +138,11 @@ const TOOLS = require('./tools.json');
 const MCP_INSTRUCTIONS =
   'Datos del negocio de CeBasic (inventario, precios, ventas, comisiones y tablas del POS) ' +
   'con los permisos del usuario que inició sesión. Usa resolve_user_context primero si ' +
-  'necesitas saber su rol o sucursal. Las fechas de ventas llegan hasta el día que indique ese contexto.';
+  'necesitas saber su rol o sucursal. Las fechas de ventas llegan hasta el día que indique ese contexto. ' +
+  'Las herramientas credibasic_* consultan Credibasic (MobiPay): clientes, contratos a crédito, pagos y ' +
+  'cartera vencida. Para cruzar con el POS usa el IMEI (track_imei en el POS, credibasic_find_customer o ' +
+  'credibasic_contract_detail en Credibasic). Los almacenes del POS se ligan a sucursales de Credibasic ' +
+  '(credibasic_branches).';
 
 const hmac = (data) => b64url(crypto.createHmac('sha256', CFG.mcpSecret).update(data).digest());
 
@@ -168,13 +179,16 @@ async function aliasActive(alias) {
   return ok;
 }
 
-/** JWT HS256 de corta vida que acepta requireAuth de cebasicapi-node. */
-function apiJwt(usuario) {
+/** JWT HS256 de 5 minutos. */
+function signJwt(claims, secret) {
   const enc = (o) => b64url(JSON.stringify(o));
   const now = Math.floor(Date.now() / 1000);
-  const head = `${enc({ alg: 'HS256', typ: 'JWT' })}.${enc({ usuario, isAdmin: false, iat: now, exp: now + 300 })}`;
-  return `${head}.${b64url(crypto.createHmac('sha256', CFG.apiJwtSecret).update(head).digest())}`;
+  const head = `${enc({ alg: 'HS256', typ: 'JWT' })}.${enc({ ...claims, iat: now, exp: now + 300 })}`;
+  return `${head}.${b64url(crypto.createHmac('sha256', secret).update(head).digest())}`;
 }
+
+/** El que acepta requireAuth de cebasicapi-node (el rol lo recalcula cebasicapi-node). */
+const apiJwt = (usuario) => signJwt({ usuario, isAdmin: false }, CFG.apiJwtSecret);
 
 async function callApiTool(usuario, name, args) {
   const r = await fetch(`${CFG.apiUrl}/api/agent/${name}`, {
@@ -189,19 +203,62 @@ async function callApiTool(usuario, name, args) {
 
 // query_sql y attendance_report solo para admins (como en cebasicwork). El rol lo dice cebasicapi-node.
 const ADMIN_ONLY_TOOLS = new Set(['query_sql', 'attendance_report']);
-const adminCache = new Map(); // usuario -> { isAdmin, exp }
-async function isAdmin(usuario) {
-  const hit = adminCache.get(usuario);
-  if (hit && hit.exp > Date.now()) return hit.isAdmin;
+const scopeCache = new Map(); // usuario -> { isAdmin, almacenes, exp }
+async function userScope(usuario) {
+  const hit = scopeCache.get(usuario);
+  if (hit && hit.exp > Date.now()) return hit;
   const { ok, payload } = await callApiTool(usuario, 'resolve_user_context', {});
-  const value = ok && Boolean(payload.scope && payload.scope.isAdmin);
-  adminCache.set(usuario, { isAdmin: value, exp: Date.now() + 10 * 60_000 });
+  const scope = (ok && payload.scope) || {};
+  const value = {
+    isAdmin: Boolean(scope.isAdmin),
+    // Sucursales del POS (CTL_SUCURSALES.nClave) que puede ver un vendedor. Es el número que MobiPay
+    // guarda en branches.pos_almacen_id (el "sucursal" del optimizer), no el nClave del almacén.
+    almacenes: [...new Set((scope.allowedWarehouses || []).map((w) => Number(w.branchId)))].filter(Number.isFinite),
+    exp: Date.now() + 10 * 60_000,
+  };
+  if (ok) scopeCache.set(usuario, value);
   return value;
 }
 
+// ---------- Credibasic (MobiPay) ----------
+
+const CREDIBASIC_ENABLED = Boolean(CFG.credibasicUrl && CFG.credibasicSecret);
+const isCredibasicTool = (name) => name.startsWith('credibasic_');
+
+async function callCredibasic(usuario, path, { method = 'POST', body } = {}) {
+  const { isAdmin, almacenes } = await userScope(usuario);
+  const token = signJwt({ usuario, isAdmin, almacenes: isAdmin ? [] : almacenes, aud: 'credibasic' }, CFG.credibasicSecret);
+  const r = await fetch(`${CFG.credibasicUrl}/api/cebasic-agent/${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: method === 'POST' ? JSON.stringify(body || {}) : undefined,
+    signal: AbortSignal.timeout(90_000),
+  });
+  const payload = await r.json().catch(() => ({ status: 'error', message: `Credibasic respondió HTTP ${r.status}` }));
+  return { ok: r.ok && payload.status !== 'error', payload };
+}
+
+// Las definiciones viven en MobiPay; se guardan 10 min (y la última buena si MobiPay falla).
+let credibasicTools = { list: [], exp: 0 };
+async function credibasicToolList(usuario) {
+  if (!CREDIBASIC_ENABLED) return [];
+  if (credibasicTools.exp > Date.now()) return credibasicTools.list;
+  try {
+    const { ok, payload } = await callCredibasic(usuario, 'tools', { method: 'GET' });
+    if (!ok || !Array.isArray(payload.tools)) throw new Error(payload.message || 'sin tools');
+    const list = payload.tools.filter((t) => t && typeof t.name === 'string' && isCredibasicTool(t.name));
+    credibasicTools = { list, exp: Date.now() + 10 * 60_000 };
+  } catch (err) {
+    log('credibasic tools', { error: err.message });
+    credibasicTools.exp = Date.now() + 60_000;
+  }
+  return credibasicTools.list;
+}
+
 async function toolsFor(usuario) {
-  const admin = await isAdmin(usuario).catch(() => false);
-  return TOOLS.filter((t) => !ADMIN_ONLY_TOOLS.has(t.name) || admin);
+  const { isAdmin } = await userScope(usuario).catch(() => ({ isAdmin: false }));
+  const pos = TOOLS.filter((t) => !ADMIN_ONLY_TOOLS.has(t.name) || isAdmin);
+  return pos.concat(await credibasicToolList(usuario));
 }
 
 const MAX_RESULT_CHARS = 60_000;
@@ -224,7 +281,9 @@ async function mcpMethod(usuario, msg) {
       return { content: [{ type: 'text', text: `Herramienta no disponible: ${name}` }], isError: true };
     }
     const t0 = Date.now();
-    const { ok, payload } = await callApiTool(usuario, name, params.arguments);
+    const { ok, payload } = isCredibasicTool(name)
+      ? await callCredibasic(usuario, name, { body: params.arguments })
+      : await callApiTool(usuario, name, params.arguments);
     log('mcp tool', { usuario, tool: name, ok, ms: Date.now() - t0 });
     let text = JSON.stringify(payload);
     if (text.length > MAX_RESULT_CHARS) {
