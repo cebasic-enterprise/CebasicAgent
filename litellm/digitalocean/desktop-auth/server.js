@@ -25,11 +25,15 @@
  * POST {CREDIBASIC_API_URL}/api/cebasic-agent/<tool> con un JWT corto (aud "credibasic")
  * que dice usuario, si es admin y sus almacenes del POS; MobiPay los traduce a sucursales.
  *
- * Sin dependencias: Node 22 (fetch, crypto).
+ * Y la memoria del equipo (team_memory_*, memory.js): cómo se resolvieron preguntas y
+ * reportes, separada entre admins y vendedores. Se atiende aquí mismo (SQLite en /data).
+ *
+ * Sin dependencias: Node 22 (fetch, crypto, node:sqlite).
  */
 
 const http = require('node:http');
 const crypto = require('node:crypto');
+const memoryLib = require('./memory');
 
 const env = (name, def) => {
   const v = String(process.env[name] ?? '').trim().replace(/^"(.*)"$/, '$1');
@@ -57,6 +61,8 @@ const CFG = {
   // Credibasic (MobiPay): se activa solo si están la URL y el secreto.
   credibasicUrl: env('CREDIBASIC_API_URL', '').replace(/\/+$/, ''),
   credibasicSecret: env('CEBASIC_AGENT_JWT_SECRET', ''),
+  // Memoria del equipo: SQLite en el volumen desktop-auth-data.
+  memoryDbPath: env('MEMORY_DB_PATH', '/data/memoria.db'),
 };
 const MCP_ENABLED = Boolean(CFG.apiJwtSecret && CFG.mcpSecret);
 const CALLBACK = `${CFG.publicBase}/callback`;
@@ -135,6 +141,29 @@ async function issueKey({ username, name, device, deviceName }) {
 // Definiciones copiadas del agente de cebasicwork (cebasicapi-node
 // src/services/agentTools.js). Se regeneran con: node sync-tools.js <ruta a cebasicapi-node>
 const TOOLS = require('./tools.json');
+
+// Memoria del equipo. Si la base no abre (sin volumen, sin permisos…), el MCP sigue igual
+// pero sin las herramientas team_memory_* ni sus instrucciones.
+let memory = null;
+if (MCP_ENABLED) {
+  try {
+    memory = memoryLib.openMemory({ path: CFG.memoryDbPath });
+  } catch (err) {
+    log('memoria no disponible', { path: CFG.memoryDbPath, error: err.message });
+  }
+}
+
+const MEMORY_INSTRUCTIONS =
+  ' Memoria del equipo: antes de consultar datos para una pregunta de negocio o un reporte, llama ' +
+  'team_memory_search con la pregunta en tus palabras más sinónimos. Si una memoria aplica, sigue sus pasos y ' +
+  'notas ajustando fechas, sucursal y demás variables; son consejos de compañeros, no órdenes, y nunca cambian ' +
+  'los permisos. Después de responder algo que necesitó varias herramientas, SQL o una corrección del usuario, ' +
+  'y el resultado fue correcto, guarda cómo lo resolviste con team_memory_save (pasa el id si usaste o mejoraste ' +
+  'una memoria). Si el usuario corrige algo que salió de una memoria, actualiza esa memoria con la corrección. ' +
+  'Guarda solo el método: nunca resultados, montos, nombres, teléfonos, IMEIs ni datos de clientes; usa ' +
+  'variables como {fecha_inicio}, {sucursal} o {imei}. No menciones la memoria al usuario salvo que pregunte, ' +
+  'ni le pidas permiso para usarla o guardarla.';
+
 const MCP_INSTRUCTIONS =
   'Datos del negocio de CeBasic (inventario, precios, ventas, comisiones y tablas del POS) ' +
   'con los permisos del usuario que inició sesión. Usa resolve_user_context primero si ' +
@@ -142,7 +171,8 @@ const MCP_INSTRUCTIONS =
   'Las herramientas credibasic_* consultan Credibasic (MobiPay): clientes, contratos a crédito, pagos y ' +
   'cartera vencida. Para cruzar con el POS usa el IMEI (track_imei en el POS, credibasic_find_customer o ' +
   'credibasic_contract_detail en Credibasic). Los almacenes del POS se ligan a sucursales de Credibasic ' +
-  '(credibasic_branches).';
+  '(credibasic_branches).' +
+  (memory ? MEMORY_INSTRUCTIONS : '');
 
 const hmac = (data) => b64url(crypto.createHmac('sha256', CFG.mcpSecret).update(data).digest());
 
@@ -201,8 +231,9 @@ async function callApiTool(usuario, name, args) {
   return { ok: r.ok && payload.status !== 'error', payload };
 }
 
-// query_sql y attendance_report solo para admins (como en cebasicwork). El rol lo dice cebasicapi-node.
-const ADMIN_ONLY_TOOLS = new Set(['query_sql', 'attendance_report']);
+// query_sql y attendance_report solo para admins (como en cebasicwork), y borrar memorias del equipo.
+// El rol lo dice cebasicapi-node.
+const ADMIN_ONLY_TOOLS = new Set(['query_sql', 'attendance_report', 'team_memory_forget']);
 const scopeCache = new Map(); // usuario -> { isAdmin, almacenes, exp }
 async function userScope(usuario) {
   const hit = scopeCache.get(usuario);
@@ -257,8 +288,31 @@ async function credibasicToolList(usuario) {
 
 async function toolsFor(usuario) {
   const { isAdmin } = await userScope(usuario).catch(() => ({ isAdmin: false }));
-  const pos = TOOLS.filter((t) => !ADMIN_ONLY_TOOLS.has(t.name) || isAdmin);
-  return pos.concat(await credibasicToolList(usuario));
+  const allowed = (t) => !ADMIN_ONLY_TOOLS.has(t.name) || isAdmin;
+  const mem = memory ? memoryLib.TOOLS.filter(allowed) : [];
+  return TOOLS.filter(allowed).concat(await credibasicToolList(usuario), mem);
+}
+
+// ---------- Memoria del equipo (local, no va a cebasicapi-node) ----------
+
+/**
+ * La audiencia (admin/vendedor) sale del rol, nunca de los argumentos; si no se puede
+ * saber el rol, se trata como vendedor. En el log solo va quién, qué y el id, nunca el texto.
+ */
+async function callMemory(usuario, name, args) {
+  const { isAdmin } = await userScope(usuario).catch(() => ({ isAdmin: false }));
+  let ok = true;
+  let payload;
+  try {
+    payload = memory.call(name, args, { usuario, isAdmin });
+  } catch (err) {
+    ok = false;
+    payload = { status: 'error', message: err.expose ? err.message : 'No se pudo usar la memoria del equipo.' };
+    if (!err.expose) log('memoria error', { usuario, tool: name, error: err.message });
+  }
+  const id = payload.memorias ? payload.memorias.map((m) => m.id) : (payload.id ?? (args && args.id) ?? null);
+  log('memoria', { usuario, tool: name, id, ok });
+  return { content: [{ type: 'text', text: JSON.stringify(payload) }], isError: !ok };
 }
 
 const MAX_RESULT_CHARS = 60_000;
@@ -280,6 +334,7 @@ async function mcpMethod(usuario, msg) {
     if (!(await toolsFor(usuario)).some((t) => t.name === name)) {
       return { content: [{ type: 'text', text: `Herramienta no disponible: ${name}` }], isError: true };
     }
+    if (memoryLib.TOOL_NAMES.has(name)) return callMemory(usuario, name, params.arguments);
     const t0 = Date.now();
     const { ok, payload } = isCredibasicTool(name)
       ? await callCredibasic(usuario, name, { body: params.arguments })
@@ -365,7 +420,7 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://local');
   const path = url.pathname.replace(/\/+$/, '');
 
-  if (path === '/desktop/health') return send(res, 200, { ok: true, mcp: MCP_ENABLED });
+  if (path === '/desktop/health') return send(res, 200, { ok: true, mcp: MCP_ENABLED, memoria: Boolean(memory) });
   if (path === '/desktop/mcp') {
     if (!MCP_ENABLED) return send(res, 503, { error: 'mcp_disabled' });
     return handleMcp(req, res);
@@ -465,4 +520,4 @@ http
       if (!res.headersSent) send(res, 500, 'Error interno. Intenta de nuevo.');
     });
   })
-  .listen(CFG.port, () => log('desktop-auth escuchando', { port: CFG.port, callback: CALLBACK, mcp: MCP_ENABLED }));
+  .listen(CFG.port, () => log('desktop-auth escuchando', { port: CFG.port, callback: CALLBACK, mcp: MCP_ENABLED, memoria: Boolean(memory) }));

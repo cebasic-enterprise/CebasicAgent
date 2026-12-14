@@ -118,6 +118,9 @@ services:
     environment:
       PORT: "3100"
       LITELLM_ADMIN_URL: http://litellm:4000
+    volumes:
+      # Memoria del equipo (SQLite): cómo se resolvieron preguntas y reportes.
+      - desktop-auth-data:/data
     depends_on:
       - litellm
       - oidc
@@ -139,3 +142,4 @@ volumes:
   librechat-data:
   mongo-data:
   redis-data:
+  desktop-auth-data:
