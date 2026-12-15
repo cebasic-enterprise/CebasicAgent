@@ -28,12 +28,16 @@
  * Y la memoria del equipo (team_memory_*, memory.js): cómo se resolvieron preguntas y
  * reportes, separada entre admins y vendedores. Se atiende aquí mismo (SQLite en /data).
  *
+ * Modo de voz (POST /desktop/voice/session, voice.js): piloto de GPT-Live solo para admins.
+ * Misma autenticación que el MCP; crea la sesión en LiteLLM con la llave de voz del usuario.
+ *
  * Sin dependencias: Node 22 (fetch, crypto, node:sqlite).
  */
 
 const http = require('node:http');
 const crypto = require('node:crypto');
 const memoryLib = require('./memory');
+const voiceLib = require('./voice');
 
 const env = (name, def) => {
   const v = String(process.env[name] ?? '').trim().replace(/^"(.*)"$/, '$1');
@@ -63,6 +67,9 @@ const CFG = {
   credibasicSecret: env('CEBASIC_AGENT_JWT_SECRET', ''),
   // Memoria del equipo: SQLite en el volumen desktop-auth-data.
   memoryDbPath: env('MEMORY_DB_PATH', '/data/memoria.db'),
+  // Modo de voz (llave de voz por usuario en LiteLLM, ver voice.js).
+  voiceMaxBudget: Number(env('DESKTOP_VOICE_MAX_BUDGET', '10')),
+  voiceBudgetDuration: env('DESKTOP_VOICE_BUDGET_DURATION', '30d'),
 };
 const MCP_ENABLED = Boolean(CFG.apiJwtSecret && CFG.mcpSecret);
 const CALLBACK = `${CFG.publicBase}/callback`;
@@ -256,6 +263,47 @@ async function userScope(usuario) {
   return value;
 }
 
+// ---------- Modo de voz (piloto, solo admins) ----------
+
+const voice = MCP_ENABLED
+  ? voiceLib.createVoice({
+      litellmUrl: CFG.litellmAdmin,
+      masterKey: CFG.masterKey,
+      secret: CFG.mcpSecret,
+      maxBudget: CFG.voiceMaxBudget,
+      budgetDuration: CFG.voiceBudgetDuration,
+      log,
+    })
+  : null;
+
+/** POST /desktop/voice/session {sdp} → {sdp} (answer) y POST /desktop/voice/end {seconds}. */
+async function handleVoice(req, res, path) {
+  if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' }, { Allow: 'POST' });
+  const tok = readMcpToken(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+  if (!tok || !(await aliasActive(tok.a))) {
+    return send(res, 401, { error: 'unauthorized', message: 'Sesión de CeBasic inválida o expirada. Vuelve a iniciar sesión.' });
+  }
+  if (Number(req.headers['content-length'] || 0) > voiceLib.MAX_BODY_BYTES) {
+    return send(res, 413, { error: 'too_large', message: 'Solicitud demasiado grande.' });
+  }
+  let body;
+  try {
+    body = await readJson(req, voiceLib.MAX_BODY_BYTES);
+  } catch (err) {
+    const tooLarge = err && err.message === 'body demasiado grande';
+    return send(res, tooLarge ? 413 : 400, { error: tooLarge ? 'too_large' : 'invalid_json', message: 'Solicitud inválida.' });
+  }
+  const { isAdmin } = await userScope(tok.u).catch(() => ({ isAdmin: false }));
+  if (!isAdmin) return send(res, 403, { error: 'forbidden', message: 'El modo de voz es solo para administradores.' });
+  if (path === '/desktop/voice/end') {
+    const out = voice.end(tok.u, body && body.seconds);
+    return send(res, out.status, out.body);
+  }
+  if (!voiceLib.validOffer(body && body.sdp)) return send(res, 400, { error: 'invalid_sdp', message: 'Solicitud inválida.' });
+  const out = await voice.start(tok.u, body.sdp);
+  return send(res, out.status, out.body);
+}
+
 // ---------- Credibasic ----------
 
 const CREDIBASIC_ENABLED = Boolean(CFG.credibasicUrl && CFG.credibasicSecret);
@@ -403,11 +451,18 @@ const done = (res, params) => redirect(res, `${CFG.doneUrl}?${new URLSearchParam
 function readJson(req, limit = 4096) {
   return new Promise((resolve, reject) => {
     let raw = '';
+    let tooBig = false;
     req.on('data', (c) => {
+      if (tooBig) return; // se sigue leyendo (para poder responder) sin guardar nada
       raw += c;
-      if (raw.length > limit) reject(new Error('body demasiado grande'));
+      if (raw.length > limit) {
+        tooBig = true;
+        raw = '';
+        reject(new Error('body demasiado grande'));
+      }
     });
     req.on('end', () => {
+      if (tooBig) return;
       try {
         resolve(JSON.parse(raw || '{}'));
       } catch (e) {
@@ -429,6 +484,10 @@ async function handle(req, res) {
   if (path === '/desktop/mcp') {
     if (!MCP_ENABLED) return send(res, 503, { error: 'mcp_disabled' });
     return handleMcp(req, res);
+  }
+  if (path === '/desktop/voice/session' || path === '/desktop/voice/end') {
+    if (!voice) return send(res, 503, { error: 'voice_disabled', message: 'El modo de voz no está disponible.' });
+    return handleVoice(req, res, path);
   }
 
   if (req.method === 'GET' && path === '/desktop/login') {

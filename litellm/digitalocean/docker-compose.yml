@@ -25,14 +25,17 @@ services:
       - oidc
 
   litellm:
-    # Misma imagen que Heroku/local (main-stable 1.110.2), fijada por digest.
-    image: docker.litellm.ai/berriai/litellm@sha256:ef798594ca3db8d81bad2e1439f536f49b71fe095ee9f20416f5e149b4e22035
+    # v1.112.7 fijada por digest (antes main-stable 1.110.2, la de Heroku/local). Hace falta
+    # >= 1.112 para el modo de voz: POST /v1/live/sessions (GPT-Live por WebRTC) no existe en 1.110.
+    image: docker.litellm.ai/berriai/litellm@sha256:d3024dcb281d6db132796e495597c3673cdadf08312b6d580e1f73bdcbce4478
     restart: always
     command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       LITELLM_SALT_KEY: ${LITELLM_SALT_KEY}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      # GPT-Live (modo de voz) va directo a OpenAI; la llave solo vive aquí.
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
       DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD}@litellm-db:5432/litellm
       STORE_MODEL_IN_DB: "False"
       UI_USERNAME: ${LITELLM_UI_USERNAME:-admin}

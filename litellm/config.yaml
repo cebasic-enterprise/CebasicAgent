@@ -66,6 +66,18 @@ model_list:
     model_info:
       display_name: "MiniMax - MiniMax"
 
+  # Modo de voz de la app de escritorio (piloto, solo admins). GPT-Live va directo a OpenAI:
+  # OpenRouter no tiene /v1/live/sessions. No es modelo de chat: no está en
+  # default_key_generate_params, así que las llaves del chat no lo ven ni lo pueden usar; solo
+  # las llaves de voice-<usuario> que crea desktop-auth (voice.js). Requiere LiteLLM >= 1.112.
+  # Costo: $0.05/min activo ($0.02/min en espera); LiteLLM cobra usage.seconds de OpenAI por
+  # input_cost_per_second, así que se usa la tarifa activa (tope conservador).
+  - model_name: gpt-live
+    litellm_params:
+      model: openai/gpt-live-1.1
+      api_key: os.environ/OPENAI_API_KEY
+      input_cost_per_second: 0.00083333
+
 litellm_settings:
   drop_params: true
   # Modelos por defecto de cada llave nueva (si se crea sin `models`).
