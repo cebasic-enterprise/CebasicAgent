@@ -21,9 +21,9 @@
  * de LiteLLM). Por cada llamada se firma un JWT corto con el usuario y se llama
  * a cebasicapi-node; los permisos los calcula cebasicapi-node a partir del usuario.
  *
- * También expone las herramientas credibasic_* de MobiPay (Credibasic), de solo lectura:
+ * También expone las herramientas credibasic_* de Credibasic (repo MobiPay), de solo lectura:
  * POST {CREDIBASIC_API_URL}/api/cebasic-agent/<tool> con un JWT corto (aud "credibasic")
- * que dice usuario, si es admin y sus almacenes del POS; MobiPay los traduce a sucursales.
+ * que dice usuario, si es admin y sus almacenes del POS; Credibasic los traduce a sucursales.
  *
  * Y la memoria del equipo (team_memory_*, memory.js): cómo se resolvieron preguntas y
  * reportes, separada entre admins y vendedores. Se atiende aquí mismo (SQLite en /data).
@@ -58,7 +58,7 @@ const CFG = {
   apiJwtSecret: env('CEBASIC_API_JWT_SECRET', ''),
   mcpSecret: env('DESKTOP_MCP_SECRET', ''),
   mcpTokenDays: Number(env('DESKTOP_MCP_TOKEN_DAYS', '180')),
-  // Credibasic (MobiPay): se activa solo si están la URL y el secreto.
+  // Credibasic: se activa solo si están la URL y el secreto.
   credibasicUrl: env('CREDIBASIC_API_URL', '').replace(/\/+$/, ''),
   credibasicSecret: env('CEBASIC_AGENT_JWT_SECRET', ''),
   // Memoria del equipo: SQLite en el volumen desktop-auth-data.
@@ -165,13 +165,18 @@ const MEMORY_INSTRUCTIONS =
   'ni le pidas permiso para usarla o guardarla.';
 
 const MCP_INSTRUCTIONS =
-  'Datos del negocio de CeBasic (inventario, precios, ventas, comisiones y tablas del POS) ' +
+  'Datos del negocio de CeBasic (inventario, precios, ventas, comisiones y tablas de Cebasic) ' +
   'con los permisos del usuario que inició sesión. Usa resolve_user_context primero si ' +
   'necesitas saber su rol o sucursal. Las fechas de ventas llegan hasta el día que indique ese contexto. ' +
-  'Las herramientas credibasic_* consultan Credibasic (MobiPay): clientes, contratos a crédito, pagos y ' +
-  'cartera vencida. Para cruzar con el POS usa el IMEI (track_imei en el POS, credibasic_find_customer o ' +
-  'credibasic_contract_detail en Credibasic). Los almacenes del POS se ligan a sucursales de Credibasic ' +
-  '(credibasic_branches).' +
+  'Las herramientas credibasic_* consultan Credibasic: clientes, contratos a crédito, pagos y ' +
+  'cartera vencida. Para cruzar con Cebasic usa el IMEI (track_imei en Cebasic, credibasic_find_customer o ' +
+  'credibasic_contract_detail en Credibasic). Los almacenes de Cebasic se ligan a sucursales de Credibasic ' +
+  '(credibasic_branches). ' +
+  'Nombres de los sistemas: Credibasic es el sistema de créditos; algunos programadores le dicen MobiPay, ' +
+  'es el mismo sistema, pero al responder siempre di Credibasic, nunca MobiPay. El punto de venta también ' +
+  'se llama POS, Sistema Cebasic o simplemente Cebasic: es el mismo sistema, el de las herramientas sin ' +
+  'prefijo credibasic_. Entiende cualquiera de esos nombres, pero al responder llama al punto de venta ' +
+  'simplemente Cebasic, nunca POS.' +
   (memory ? MEMORY_INSTRUCTIONS : '');
 
 const hmac = (data) => b64url(crypto.createHmac('sha256', CFG.mcpSecret).update(data).digest());
@@ -242,7 +247,7 @@ async function userScope(usuario) {
   const scope = (ok && payload.scope) || {};
   const value = {
     isAdmin: Boolean(scope.isAdmin),
-    // Sucursales del POS (CTL_SUCURSALES.nClave) que puede ver un vendedor. Es el número que MobiPay
+    // Sucursales del POS (CTL_SUCURSALES.nClave) que puede ver un vendedor. Es el número que Credibasic
     // guarda en branches.pos_almacen_id (el "sucursal" del optimizer), no el nClave del almacén.
     almacenes: [...new Set((scope.allowedWarehouses || []).map((w) => Number(w.branchId)))].filter(Number.isFinite),
     exp: Date.now() + 10 * 60_000,
@@ -251,7 +256,7 @@ async function userScope(usuario) {
   return value;
 }
 
-// ---------- Credibasic (MobiPay) ----------
+// ---------- Credibasic ----------
 
 const CREDIBASIC_ENABLED = Boolean(CFG.credibasicUrl && CFG.credibasicSecret);
 const isCredibasicTool = (name) => name.startsWith('credibasic_');
@@ -269,7 +274,7 @@ async function callCredibasic(usuario, path, { method = 'POST', body } = {}) {
   return { ok: r.ok && payload.status !== 'error', payload };
 }
 
-// Las definiciones viven en MobiPay; se guardan 10 min (y la última buena si MobiPay falla).
+// Las definiciones viven en Credibasic; se guardan 10 min (y la última buena si Credibasic falla).
 let credibasicTools = { list: [], exp: 0 };
 async function credibasicToolList(usuario) {
   if (!CREDIBASIC_ENABLED) return [];
