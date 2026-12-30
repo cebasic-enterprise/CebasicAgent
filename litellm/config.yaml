@@ -3,6 +3,8 @@
 # Ids de OpenRouter verificados en https://openrouter.ai/api/v1/models (2026-11-23).
 # `model_name` es el alias que ve LibreChat; cambia el modelo real aquí sin tocar LibreChat.
 # `model_info.display_name` es el nombre que ve el usuario en la app de escritorio ("Marca - Modelo").
+# `model_info.supports_vision: true` va en los modelos con visión que LiteLLM no reconoce: sin él,
+# la app de escritorio quita las imágenes antes de enviarlas.
 
 model_list:
   - model_name: claude-sonnet
@@ -29,6 +31,7 @@ model_list:
       api_key: os.environ/OPENROUTER_API_KEY
     model_info:
       display_name: "OpenAI - ChatGPT"
+      supports_vision: true
   - model_name: gemini-flash
     litellm_params:
       model: openrouter/google/gemini-3.8-flash
@@ -41,6 +44,7 @@ model_list:
       api_key: os.environ/OPENROUTER_API_KEY
     model_info:
       display_name: "DeepSeek - DeepSeek"
+      supports_vision: true
   - model_name: deepseek-pro
     litellm_params:
       model: openrouter/deepseek/deepseek-v4-pro
@@ -53,6 +57,7 @@ model_list:
       api_key: os.environ/OPENROUTER_API_KEY
     model_info:
       display_name: "Qwen - Qwen"
+      supports_vision: true
   - model_name: glm
     litellm_params:
       model: openrouter/z-ai/glm-5.3
@@ -65,6 +70,7 @@ model_list:
       api_key: os.environ/OPENROUTER_API_KEY
     model_info:
       display_name: "MiniMax - MiniMax"
+      supports_vision: true
 
   # Modo de voz de la app de escritorio (piloto, solo admins). GPT-Live va directo a OpenAI:
   # OpenRouter no tiene /v1/live/sessions. No es modelo de chat: no está en
